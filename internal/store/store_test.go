@@ -946,3 +946,17 @@ func TestResumeSeesCopiesOutsideTheDirectory(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code keeps one store, so the message must not name an empty one ("in the  store").
+func TestAmbiguousIDWithoutAStoreNamesOnlyTheDirs(t *testing.T) {
+	a, b := sess("dup", "C", "/home/u/old", 100), sess("dup", "C", "/home/u/new", 100)
+	b.CacheKey = "C:dup:new"
+	s := newTestStore(&fakeAgent{name: "C", sessions: []agent.Session{a, b}})
+	_, _, err := s.findSession("dup", "", "")
+	if !errors.Is(err, ErrAmbiguousID) {
+		t.Fatalf("got %v, want ErrAmbiguousID", err)
+	}
+	if msg := err.Error(); strings.Contains(msg, "store") || !strings.Contains(msg, "/home/u/new") {
+		t.Errorf("message %q should name the dirs and no store", msg)
+	}
+}

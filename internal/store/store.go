@@ -356,8 +356,16 @@ func ambiguous(id string, hits []agent.Session) error {
 			ErrAmbiguousID, id, strings.Join(names, " and "))
 	}
 	sort.Strings(dirs)
-	return fmt.Errorf("%w: %q names %d different conversations in the %s store (%s) — say which with --path",
-		ErrAmbiguousID, id, len(hits), hits[0].Store, strings.Join(dirs, ", "))
+	return fmt.Errorf("%w: %q names %d different conversations%s (%s) — say which with --path",
+		ErrAmbiguousID, id, len(hits), inStore(hits[0].Store), strings.Join(dirs, ", "))
+}
+
+// inStore names the store for agents that keep several, and nothing for the rest.
+func inStore(store string) string {
+	if store == "" {
+		return ""
+	}
+	return " in the " + store + " store"
 }
 
 // DeleteByID finds a session by its id (via a fresh scan) and deletes it,
@@ -415,9 +423,9 @@ func errSharedID(id string, hits []agent.Session) error {
 		dirs = append(dirs, h.Cwd)
 	}
 	sort.Strings(dirs)
-	return fmt.Errorf("%w: %q names %d different conversations in the %s store (%s), "+
+	return fmt.Errorf("%w: %q names %d different conversations%s (%s), "+
 		"and %s deletes by id — they can only go together; pass --all-with-id to confirm",
-		ErrAmbiguousID, id, len(hits), hits[0].Store, strings.Join(dirs, ", "), hits[0].Agent)
+		ErrAmbiguousID, id, len(hits), inStore(hits[0].Store), strings.Join(dirs, ", "), hits[0].Agent)
 }
 
 // RelocateByID moves (or copies, if asCopy) the session with the given id to
