@@ -54,14 +54,27 @@ func (a ClaudeCodeAgent) Scan() []Session {
 			continue
 		}
 		// Only .jsonl files directly under the project dir (skip memory/ etc.).
+		var inDir []Session
+		dirCwd := ""
 		for _, f := range files {
 			if f.IsDir() || filepath.Ext(f.Name()) != ".jsonl" {
 				continue
 			}
-			if s, ok := a.parse(filepath.Join(dir, f.Name())); ok {
-				out = append(out, s)
+			if s, ok := a.parse(filepath.Join(dir, f.Name()), d.Name()); ok {
+				if claudeEncodeCwd(s.Cwd) == d.Name() {
+					dirCwd = s.Cwd
+				}
+				inDir = append(inDir, s)
 			}
 		}
+		// A file copied in with its project dir (a renamed repo) may never have run here; Claude
+		// still lists it under this dir, so it takes the cwd the dir's other files establish.
+		for i := range inDir {
+			if dirCwd != "" && claudeEncodeCwd(inDir[i].Cwd) != d.Name() {
+				inDir[i].Cwd = dirCwd
+			}
+		}
+		out = append(out, inDir...)
 	}
 	return out
 }
@@ -70,7 +83,10 @@ func (a ClaudeCodeAgent) Scan() []Session {
 // appear within the first few lines). Title and message count are left
 // nil/placeholder and filled in lazily — the full file (often tens of MB) is
 // never parsed here.
-func (a ClaudeCodeAgent) parse(path string) (Session, bool) {
+// parse reads a session's id and cwd. The cwd is the first one recorded unless the file sits in
+// another project dir, where Claude files a session by the cwd it runs in: then a later cwd that
+// encodes to the dir name wins, which costs a full read only for such files.
+func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return Session{}, false
@@ -81,30 +97,32 @@ func (a ClaudeCodeAgent) parse(path string) (Session, bool) {
 	var cwd, sessionID string
 	sawAnyLine := false
 	sawConversation := false // any user/assistant line — i.e. a real chat
+	matched := false         // cwd encodes to dirName
 
-	forEachLine(path, func(line string) bool {
-		var obj map[string]any
-		if json.Unmarshal([]byte(line), &obj) != nil {
-			return true // skip unparsable line, keep going
+	forEachLineBytes(path, func(line []byte) bool {
+		if !completeLine(line) {
+			return true // skip a partial line, keep going
 		}
 		sawAnyLine = true
-		if t, _ := obj["type"].(string); t == "user" || t == "assistant" {
+		if t, _ := topLevelString(line, "type"); t == "user" || t == "assistant" {
 			sawConversation = true
 		}
-		if cwd == "" {
-			if c, ok := obj["cwd"].(string); ok {
+		if c, ok := topLevelString(line, "cwd"); ok && !matched {
+			if cwd == "" {
 				cwd = c
+			}
+			if claudeEncodeCwd(c) == dirName {
+				cwd, matched = c, true
 			}
 		}
 		if sessionID == "" {
-			if s, ok := obj["sessionId"].(string); ok {
-				sessionID = s
+			if v, ok := topLevelString(line, "sessionId"); ok {
+				sessionID = v
 			}
 		}
-		// Keep reading until we've confirmed a real conversation AND have both
-		// cwd and sessionId. cwd only appears on user/assistant rows, so a file
-		// that never yields cwd is scanned in full and revealed as metadata-only.
-		return !sawConversation || cwd == "" || sessionID == ""
+		// cwd only appears on user/assistant rows, so a file that never yields one is read in full
+		// and revealed as metadata-only.
+		return !sawConversation || !matched || sessionID == ""
 	})
 	if !sawAnyLine {
 		return Session{}, false

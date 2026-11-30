@@ -546,3 +546,27 @@ func TestClaudeRenameWithoutAFileErrors(t *testing.T) {
 		t.Error("expected an error renaming a session with no file")
 	}
 }
+
+// A repo renamed old → new, with Claude's project dir copied along: both copies belong to the new
+// dir, as Claude lists them there — the one that kept running and the one that never ran there.
+func TestClaudeRenamedProjectDirFilesUnderTheNewCwd(t *testing.T) {
+	sandboxHome(t)
+	oldCwd, newCwd := "/home/u/regime-lab", "/home/u/fin-keel"
+	writeClaudeSession(t, claudeEncodeCwd(oldCwd), "a", userLine("a", oldCwd, "q"))
+	writeClaudeSession(t, claudeEncodeCwd(newCwd), "a", userLine("a", oldCwd, "q"), userLine("a", newCwd, "q2"))
+	writeClaudeSession(t, claudeEncodeCwd(newCwd), "b", userLine("b", oldCwd, "q"))
+
+	got := map[string]string{}
+	for _, s := range (ClaudeCodeAgent{}).Scan() {
+		got[filepath.Base(filepath.Dir(s.CacheKey))+"/"+s.ID] = s.Cwd
+	}
+	for key, want := range map[string]string{
+		claudeEncodeCwd(oldCwd) + "/a": oldCwd,
+		claudeEncodeCwd(newCwd) + "/a": newCwd,
+		claudeEncodeCwd(newCwd) + "/b": newCwd,
+	} {
+		if got[key] != want {
+			t.Errorf("%s: cwd = %q, want %q", key, got[key], want)
+		}
+	}
+}
