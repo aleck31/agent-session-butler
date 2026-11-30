@@ -413,7 +413,9 @@
                 <th class="nosort"></th>
               </tr></thead>
               <tbody>
-                <template x-for="s in sortedSessions()" :key="skey(s)">
+                <!-- The index keeps keys unique when (id, store) repeats — a copied project dir does
+                     that — since one duplicate key makes Alpine drop the whole table. -->
+                <template x-for="(s, i) in sortedSessions()" :key="skey(s) + '#' + i">
                   <tr :class="{ sel: selectedIds.has(skey(s)) }">
                     <td><input type="checkbox" class="ck" :checked="selectedIds.has(skey(s))" :disabled="s.locked" @change="toggleRow(s)"></td>
                     <td class="title" :title="s.locked ? s.title : s.title + '\n(click to rename)'">
