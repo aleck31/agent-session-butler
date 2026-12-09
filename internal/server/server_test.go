@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -418,5 +419,39 @@ func TestEnrichReusesTheGroupsScanUntilAMutation(t *testing.T) {
 	}
 	if ids := enrichedIDs(t, h, "/proj/c"); strings.Join(ids, ",") != "s2" {
 		t.Errorf("enrich after a delete: got %v, want [s2] from a fresh scan", ids)
+	}
+}
+
+// The masthead notice reads the same cached check as `version`: a newer tag is
+// reported with its release page, and nothing is said once this build has it.
+func TestUpdateReportsOnlyANewerRelease(t *testing.T) {
+	sandboxServer(t)
+	t.Setenv("ASBUTLER_NO_UPDATE_CHECK", "")
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "asbutler", "update-check.json")
+	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seed := `{"checkedAt":"` + time.Now().Format(time.RFC3339) + `","latestTag":"v99.0.0"}`
+	if err := os.WriteFile(cache, []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]string
+	w := do(t, New("0.8.9").Handler(), http.MethodGet, "/api/update", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if got["latest"] != "v99.0.0" || !strings.HasSuffix(got["url"], "/releases/tag/v99.0.0") {
+		t.Errorf("behind the release: got %v", got)
+	}
+
+	got = nil
+	w = do(t, New("99.0.0").Handler(), http.MethodGet, "/api/update", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 0 {
+		t.Errorf("on the release: got %s, want {}", w.Body.String())
 	}
 }

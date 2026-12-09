@@ -136,7 +136,7 @@ What each agent can supply differs, and these gaps are in the data rather than u
 
 `asbutler update` downloads the release asset for your platform and replaces the running binary. It stages the download beside the target and renames it into place, and runs the new binary's own `version` before trusting it — so a truncated or wrong-platform download fails while the working binary is still there. A build newer than the latest release reports that and stops, rather than downgrading itself.
 
-`asbutler version` also mentions a newer release when there is one. That check is bounded to one network call per day with a three-second timeout, and is silent on any failure — `version` works offline. Set `ASBUTLER_NO_UPDATE_CHECK=1` to switch it off. `list` never checks: its output is parsed by other tools, so it stays purely local.
+`asbutler version` also mentions a newer release when there is one, and the web UI shows it in its masthead (click to copy `asbutler update`; a running web UI keeps the old binary until restarted). That check is bounded to one network call per day with a three-second timeout, and is silent on any failure — `version` works offline. Set `ASBUTLER_NO_UPDATE_CHECK=1` to switch it off. `list` never checks: its output is parsed by other tools, so it stays purely local.
 
 While the repo is private both paths need the GitHub CLI, for the same reason `install.sh` does.
 

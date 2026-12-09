@@ -73,6 +73,13 @@
   .logo { font-family: system-ui, sans-serif; font-weight: 700; font-size: 21px; letter-spacing: -0.02em; }
   .logo .dot { color: var(--live); }
   .ver { font-size: 9px; color: var(--faint); align-self: center; padding: 1px 7px; border: 1px solid var(--line); border-radius: 20px; }
+  .upd-wrap { display: flex; align-items: center; gap: 12px; }
+  .upd { font: inherit; font-size: 10.5px; color: var(--live); background: transparent;
+         border: 1px solid var(--live); border-radius: 20px; padding: 1px 9px; cursor: pointer; }
+  .upd:hover { background: color-mix(in srgb, var(--live) 14%, transparent); }
+  .upd code { color: var(--ink); }
+  .upd-notes { font-size: 10.5px; color: var(--faint); text-decoration: none; }
+  .upd-notes:hover { color: var(--muted); text-decoration: underline; }
   .spacer { flex: 1; }
   .btn {
     font: inherit; font-size: 12.5px; color: var(--muted); background: var(--panel);
@@ -304,6 +311,15 @@
   <div class="mast">
     <span class="logo">Agent Session Butler<span class="dot">.</span></span>
     <span class="ver" x-show="summary?.version" x-text="`v${summary?.version}`"></span>
+    <template x-if="update">
+      <span class="upd-wrap">
+        <button class="upd" @click="copyUpdate()" :title="updCopied ? '' : 'Copy the update command'">
+          <span x-show="!updCopied"><span x-text="`${update.latest} available · `"></span><code>asbutler update</code></span>
+          <span x-show="updCopied">copied ✓ — restart the web UI after updating</span>
+        </button>
+        <a class="upd-notes" :href="update.url" target="_blank" rel="noopener noreferrer">release notes ↗</a>
+      </span>
+    </template>
     <span class="spacer"></span>
     <button class="btn" @click="toggleTheme()" :title="theme === 'dark' ? 'Switch to bright' : 'Switch to dark'">
       <svg class="icon"><use :href="theme === 'dark' ? '#i-sun' : '#i-moon'"/></svg>
@@ -608,6 +624,8 @@ function butler() {
     pending: null, deleting: false, delError: '',
     reloc: null, relocating: false, relocError: '',
     copiedID: null,   // session id currently showing the "copied ✓" flash
+    update: null,     // {latest, url} when a newer release exists
+    updCopied: false,
     theme: 'dark',
     activeAgents: new Set(),   // agents currently shown; all discovered agents by default
     sideWidth: 320, resizing: false,
@@ -621,6 +639,8 @@ function butler() {
       document.documentElement.setAttribute('data-theme', this.theme);
       const w = parseInt(localStorage.getItem('asb-side-w'), 10);
       if (w) this.sideWidth = Math.min(this.SIDE_MAX, Math.max(this.SIDE_MIN, w));
+      // Off the critical path: the check may wait on the network for a few seconds.
+      fetch('/api/update').then(r => r.json()).then(u => { if (u.latest) this.update = u; }).catch(() => {});
     },
     toggleTheme() {
       this.theme = this.theme === 'dark' ? 'bright' : 'dark';
@@ -688,18 +708,26 @@ function butler() {
 
     // Copy a full session id to the clipboard, with a brief "copied ✓" flash.
     async copyID(id) {
+      await this.copyText(id);
+      this.copiedID = id;
+      setTimeout(() => { if (this.copiedID === id) this.copiedID = null; }, 1200);
+    },
+    async copyUpdate() {
+      await this.copyText('asbutler update');
+      this.updCopied = true;
+      setTimeout(() => { this.updCopied = false; }, 4000);
+    },
+    async copyText(text) {
       try {
-        await navigator.clipboard.writeText(id);
+        await navigator.clipboard.writeText(text);
       } catch (_) {
         // Fallback for non-secure contexts where the Clipboard API is blocked.
         const ta = document.createElement('textarea');
-        ta.value = id; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
         document.body.appendChild(ta); ta.select();
         try { document.execCommand('copy'); } catch (_) {}
         document.body.removeChild(ta);
       }
-      this.copiedID = id;
-      setTimeout(() => { if (this.copiedID === id) this.copiedID = null; }, 1200);
     },
 
     toggleAgent(a) {

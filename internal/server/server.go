@@ -14,6 +14,7 @@ import (
 
 	"github.com/aleck/agent-session-butler/internal/agent"
 	"github.com/aleck/agent-session-butler/internal/store"
+	"github.com/aleck/agent-session-butler/internal/update"
 	"github.com/aleck/agent-session-butler/internal/view"
 )
 
@@ -85,6 +86,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/session/{id}/relocate", s.handleRelocate)
 	s.mux.HandleFunc("POST /api/session/{id}/rename", s.handleRename)
 	s.mux.HandleFunc("GET /api/session/{id}/transcript", s.handleTranscript)
+	s.mux.HandleFunc("GET /api/update", s.handleUpdate)
 
 	// Static UI from the embedded web/ dir, served at the root.
 	sub, _ := fs.Sub(webFS, "web")
@@ -95,6 +97,17 @@ func (s *Server) routes() {
 func (s *Server) Handler() http.Handler { return s.mux }
 
 // --- handlers ---------------------------------------------------------------
+
+// handleUpdate reports a newer release, or {} when there is none to mention. It is
+// the same daily, silent check `version` makes (ADR-0004 D5).
+func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	rel, ok := update.Available(s.version)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]string{})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"latest": rel.Tag, "url": rel.URL})
+}
 
 func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
 	groups := s.scan()
