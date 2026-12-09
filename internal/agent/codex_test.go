@@ -340,16 +340,6 @@ func TestCodexTitlePrefersNameThenClampsTheRawPrompt(t *testing.T) {
 	}
 }
 
-// Codex has no per-session lock (only a global 0-byte coordination file), so
-// nothing is reported as locked; `codex delete` is what refuses a live session.
-func TestCodexSessionsAreNeverReportedLocked(t *testing.T) {
-	home := codexSandbox(t)
-	newCodexDB(t, home, 5, []codexRow{{id: "s1", cwd: "/x", title: "t", source: `"cli"`, updatedMs: 1}})
-	if (CodexAgent{}).Scan()[0].Locked {
-		t.Error("locked: got true, want false")
-	}
-}
-
 // The fake mimics Codex ≥0.158: without a TTY, delete refuses unless --force is passed.
 func TestCodexDeletePassesForceSoItWorksWithoutATerminal(t *testing.T) {
 	bin := sandboxBin(t)

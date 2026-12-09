@@ -2,7 +2,11 @@
 
 package agent
 
-import "syscall"
+import (
+	"errors"
+	"os"
+	"syscall"
+)
 
 // pidAlive reports whether a process with the given PID is currently running.
 // signal 0 is an existence check — it doesn't actually signal the process.
@@ -17,4 +21,19 @@ func pidAlive(pid int) bool {
 		return false
 	}
 	return syscall.Kill(pid, 0) == nil
+}
+
+// flockHeld reports whether another open file holds a flock on path; a missing
+// file is not held. The probe takes a shared lock and drops it at once.
+func flockHeld(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return false
 }

@@ -25,3 +25,7 @@ func pidAlive(pid int) bool {
 	// STILL_ACTIVE (259) means the process has not exited.
 	return code == 259
 }
+
+// flockHeld is unknown on Windows, where Codex locks with LockFileEx; it reports
+// false and leaves the refusal to the agent's own delete.
+func flockHeld(string) bool { return false }

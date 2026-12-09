@@ -113,6 +113,7 @@ func (a CodexAgent) Scan() []Session {
 	}
 	defer rows.Close()
 
+	lockDir := filepath.Join(filepath.Dir(dbPath), "thread-writer-locks")
 	var out []Session
 	for rows.Next() {
 		var id string
@@ -153,11 +154,9 @@ func (a CodexAgent) Scan() []Session {
 			MessageCount: nil,
 			FileSize:     size,
 			ModifiedAt:   msToTime(ms),
-			// Codex has no per-session lock: only a global 0-byte
-			// thread-writer-locks/.coordination.lock with no PID in it. Deletion goes
-			// through `codex delete`, which is the component that knows whether a
-			// session is live, so the refusal belongs there rather than guessed here.
-			Locked:    false,
+			// A live Codex process holds a flock on this file for every thread it has
+			// open, and `codex delete` refuses those with an unhelpful message.
+			Locked:    flockHeld(filepath.Join(lockDir, id+".lock")),
 			CacheKey:  dbPath + "#" + id,
 			FilePaths: paths,
 		})
