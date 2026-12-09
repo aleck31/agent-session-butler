@@ -812,7 +812,13 @@ function butler() {
 
     askDeleteOne(s) {
       this.delError = '';
-      this.pending = { ids: [this.skey(s)], label: s.title + '  (' + s.agent + ' · ' + s.sizeHuman + ')' };
+      this.pending = { ids: [this.skey(s)], label: this.deleteLabel([this.skey(s)]) };
+    },
+    // What the delete dialog names: the session itself, or a count from this directory.
+    deleteLabel(ids) {
+      const rows = (this.selected?.sessions || []).filter(s => ids.includes(this.skey(s)));
+      if (ids.length === 1 && rows.length) return rows[0].title + '  (' + rows[0].agent + ' · ' + rows[0].sizeHuman + ')';
+      return `${ids.length} sessions from ${this.selected?.displayName || this.selected?.cwd || ''}`;
     },
 
     // Conversation viewer. Loading a whole session is never the default: they reach
@@ -978,13 +984,12 @@ function butler() {
       const ids = [...this.selectedIds];
       if (!ids.length) return;
       this.delError = '';
-      this.pending = { ids, label: `${ids.length} sessions from ${this.selected.displayName || this.selected.cwd}` };
+      this.pending = { ids, label: this.deleteLabel(ids) };
     },
     async confirmDelete() {
       if (!this.pending) return;
       this.deleting = true; this.delError = '';
       const failed = [];
-      let shared = false;
       for (const key of this.pending.ids) {
         const { id, store } = this.unkey(key);
         const q = new URLSearchParams();
@@ -1001,14 +1006,22 @@ function butler() {
             continue;
           }
           // Only an explicit confirmation can proceed, since no narrowing removes one.
-          if ((b.error || '').includes('--all-with-id')) shared = true;
-          failed.push(`${this.shortId(id)}: ${b.error || r.status}`);
-        } catch (_) { failed.push(`${this.shortId(id)}: network error`); }
+          const shared = (b.error || '').includes('--all-with-id');
+          failed.push({ key, shared, msg: `${this.shortId(id)}: ${b.error || r.status}` });
+        } catch (_) { failed.push({ key, msg: `${this.shortId(id)}: network error` }); }
       }
+      // An agent can remove more than it was asked to (Codex takes a thread's spawned
+      // subagents with it), so resync and keep only the failures still on disk.
+      await this.load();
+      const present = new Set((this.selected?.sessions || []).map(s => this.skey(s)));
+      const left = failed.filter(f => present.has(f.key));
       this.deleting = false;
-      if (failed.length) {
-        this.delError = 'Some deletes failed:\n' + failed.join('\n');
-        if (shared) this.pending.canForce = true;
+      if (left.length) {
+        this.pending.ids = left.map(f => f.key);
+        this.pending.label = this.deleteLabel(this.pending.ids);
+        this.selectedIds = new Set(this.pending.ids);
+        this.delError = 'Some deletes failed:\n' + left.map(f => f.msg).join('\n');
+        if (left.some(f => f.shared)) this.pending.canForce = true;
       } else this.pending = null;
     },
     // Re-run the delete with the confirmation the agent's id-wide delete requires.
