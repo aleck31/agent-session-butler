@@ -92,7 +92,7 @@ Usage:
   asbutler show <id>            Print a session's conversation (last 5 turns)
     [--tail N|--head N|--all]   How many turns; --all can be very large
     [--tools]                   Include full tool arguments and output
-  asbutler webui [--addr host:port] [--no-open]  Open the local browser UI (default 127.0.0.1:7788)
+  asbutler webui [--addr host:port] [--no-open]  Open the local browser UI (default 127.0.0.1:7788, loopback only)
   asbutler version              Print the version, and note a newer release
   asbutler update               Replace this binary with the latest release
   asbutler help                 Show this help
@@ -773,6 +773,13 @@ func cmdWebUI(args []string) {
 		}
 	}
 
+	// The UI has no authentication and can delete sessions, so it never binds beyond loopback.
+	if !loopbackAddr(addr) {
+		fmt.Fprintf(os.Stderr, "webui: %s is not a loopback address — the UI has no authentication, so it only listens on this machine "+
+			"(e.g. --addr 127.0.0.1:8080); from another machine, use an SSH tunnel: ssh -L 7788:127.0.0.1:7788 <host>\n", addr)
+		os.Exit(2)
+	}
+
 	// Bind the socket up front so we can open the browser only once it's ready.
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -790,6 +797,20 @@ func cmdWebUI(args []string) {
 		fmt.Fprintf(os.Stderr, "webui: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// loopbackAddr reports whether host:port names this machine only: a loopback IP
+// or "localhost". An empty host means every interface.
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // openBrowser launches the default browser at url, best-effort — a failure

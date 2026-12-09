@@ -155,3 +155,16 @@ func TestRelocateArgSplit(t *testing.T) {
 		})
 	}
 }
+
+// The web UI has no authentication, so anything that could listen beyond this machine is refused.
+func TestWebUIOnlyListensOnLoopback(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:7788": true, "localhost:7788": true, "[::1]:7788": true, "127.1.2.3:80": true,
+		":7788": false, "0.0.0.0:7788": false, "[::]:7788": false, "192.168.1.5:7788": false,
+		"example.com:7788": false, "127.0.0.1": false,
+	} {
+		if got := loopbackAddr(addr); got != want {
+			t.Errorf("loopbackAddr(%q) = %v, want %v", addr, got, want)
+		}
+	}
+}
