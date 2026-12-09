@@ -66,22 +66,22 @@ asset_suffix() {
   echo "${os}-${arch}${ext}"
 }
 
-# gh first: it carries the user's credentials, the only way to reach release
-# assets while the repo is private (anonymous URLs 404 there).
+# Anonymous first; gh is the fallback, since its credentials get past a shared
+# IP's anonymous rate limit or a private repo.
 gh_ready() { command -v gh >/dev/null && gh auth status >/dev/null 2>&1; }
 
 # Latest release tag (e.g. v0.7.0), or empty. Cached so it is resolved once.
 LATEST_TAG=""
 latest_release_tag() {
   [ -n "$LATEST_TAG" ] && { echo "$LATEST_TAG"; return 0; }
-  if gh_ready; then
-    LATEST_TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>/dev/null || true)"
-  fi
-  if [ -z "$LATEST_TAG" ] && command -v curl >/dev/null; then
+  if command -v curl >/dev/null; then
     # No awk 'exit' — closing the pipe early makes curl fail under pipefail;
     # read to EOF and keep the first match.
     LATEST_TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
       | awk -F'"' '/"tag_name"/ && !seen {print $4; seen=1}' || true)"
+  fi
+  if [ -z "$LATEST_TAG" ] && gh_ready; then
+    LATEST_TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>/dev/null || true)"
   fi
   echo "$LATEST_TAG"
 }
@@ -94,7 +94,7 @@ download_via_gh() {
     --pattern "asbutler-$tag-$suffix" --output "$STAGE" --clobber
 }
 
-# Anonymous download — works once the repo is public.
+# Anonymous download.
 download_via_curl() {
   local suffix="$1" tag="$2" url
   command -v curl >/dev/null || return 1
@@ -122,7 +122,7 @@ download_release() {
   tag="$(latest_release_tag)"
   [ -n "$tag" ] || { echo "error: could not resolve the latest release tag" >&2; exit 1; }
 
-  if download_via_gh "$suffix" "$tag" || download_via_curl "$suffix" "$tag"; then
+  if download_via_curl "$suffix" "$tag" || download_via_gh "$suffix" "$tag"; then
     install_staged
     return 0
   fi

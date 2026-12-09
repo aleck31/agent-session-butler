@@ -1,6 +1,6 @@
-// Package update checks for and installs newer releases. Downloads prefer the
-// GitHub CLI (credentials, needed while the repo is private) and the new binary
-// is renamed into place, never written over. See ADR-0004.
+// Package update checks for and installs newer releases. Requests go out
+// anonymously and fall back to the GitHub CLI, and the new binary is renamed into
+// place, never written over. See ADR-0004.
 package update
 
 import (
@@ -60,14 +60,16 @@ func (v Version) Newer(other Version) bool {
 	return false
 }
 
-// LatestRelease resolves the newest release, trying gh before an anonymous fetch.
+// LatestRelease resolves the newest release anonymously, falling back to gh, whose
+// credentials get past a shared IP's anonymous rate limit or a private repo.
 func LatestRelease(ctx context.Context) (Release, error) {
-	if tag, err := latestViaGH(ctx); err == nil && tag != "" {
-		return Release{Tag: tag, URL: releaseURL(tag)}, nil
-	}
 	tag, err := latestViaAPI(ctx)
 	if err != nil {
-		return Release{}, err
+		ghTag, ghErr := latestViaGH(ctx)
+		if ghErr != nil || ghTag == "" {
+			return Release{}, err
+		}
+		tag = ghTag
 	}
 	return Release{Tag: tag, URL: releaseURL(tag)}, nil
 }
@@ -181,22 +183,22 @@ func Apply(ctx context.Context, tag string) (string, error) {
 	return exe, nil
 }
 
+// download fetches the asset anonymously, falling back to gh as LatestRelease does.
 func download(ctx context.Context, tag, asset, dest string) error {
-	if _, err := exec.LookPath("gh"); err == nil {
-		cmd := exec.CommandContext(ctx, "gh", "release", "download", tag,
-			"--repo", Repo, "--pattern", asset, "--output", dest, "--clobber")
-		out, err := cmd.CombinedOutput()
-		if err == nil {
-			return nil
-		}
-		// Keep gh's own message: it separates "not logged in" from "no such asset".
-		ghErr := lastLine(strings.TrimSpace(string(out)))
-		if e := downloadHTTP(ctx, tag, asset, dest); e != nil {
-			return fmt.Errorf("gh: %s; anonymous download: %w", ghErr, e)
-		}
+	err := downloadHTTP(ctx, tag, asset, dest)
+	if err == nil {
 		return nil
 	}
-	return downloadHTTP(ctx, tag, asset, dest)
+	if _, lookErr := exec.LookPath("gh"); lookErr != nil {
+		return err
+	}
+	out, ghErr := exec.CommandContext(ctx, "gh", "release", "download", tag,
+		"--repo", Repo, "--pattern", asset, "--output", dest, "--clobber").CombinedOutput()
+	if ghErr == nil {
+		return nil
+	}
+	// Keep gh's own message: it separates "not logged in" from "no such asset".
+	return fmt.Errorf("anonymous download: %w; gh: %s", err, lastLine(strings.TrimSpace(string(out))))
 }
 
 func downloadHTTP(ctx context.Context, tag, asset, dest string) error {

@@ -52,7 +52,7 @@ Agent Session Butler only touches sessions when you ask: it deletes on request, 
 
 Installs `asbutler` to `~/.local/bin` (override with `BIN_DIR=...`); rerun any time to upgrade. By default it downloads the matching prebuilt binary from the [latest release](https://github.com/aleck31/agent-session-butler/releases/latest) — no Go needed. Pass `--build` to compile the checked-out source instead (needs Go 1.25+; use this when you've changed the code). Then use `asbutler webui`, `asbutler list`, etc. from anywhere.
 
-The installer stages the new binary beside the target and renames it into place, rather than writing over the existing one — on macOS, overwriting an executable in place invalidates its cached code signature and the kernel kills it on the next run. It prefers the GitHub CLI (`gh release download`) and falls back to an anonymous download, then to telling you to use `--build`. The `gh` path is first because it carries your credentials, which is what makes it work while the repo is private — anonymous release URLs 404 there. Either path works once the repo is public, so nothing needs changing then; `gh auth login` once is enough for now.
+The installer stages the new binary beside the target and renames it into place, rather than writing over the existing one — on macOS, overwriting an executable in place invalidates its cached code signature and the kernel kills it on the next run. It downloads anonymously and falls back to the GitHub CLI (`gh release download`), then to telling you to use `--build`. The `gh` fallback carries your credentials, which gets past GitHub's anonymous rate limit on a shared IP.
 
 You can also grab a binary straight from the [releases page](https://github.com/aleck31/agent-session-butler/releases).
 
@@ -138,7 +138,7 @@ What each agent can supply differs, and these gaps are in the data rather than u
 
 `asbutler version` also mentions a newer release when there is one, and the web UI shows it in its masthead (click to copy `asbutler update`; a running web UI keeps the old binary until restarted). That check is bounded to one network call per day with a three-second timeout, and is silent on any failure — `version` works offline. Set `ASBUTLER_NO_UPDATE_CHECK=1` to switch it off. `list` never checks: its output is parsed by other tools, so it stays purely local.
 
-While the repo is private both paths need the GitHub CLI, for the same reason `install.sh` does.
+Both go out anonymously and fall back to the GitHub CLI, the same order `install.sh` uses.
 
 ### Renaming
 
