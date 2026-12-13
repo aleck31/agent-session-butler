@@ -916,9 +916,12 @@ function butler() {
       if (!title || title === s.title) return; // nothing to do
       // Optimistic: Codex renames through a ~1s app-server round trip, which otherwise
       // leaves the old title showing as if the edit was lost. Patched in place; a rescan would lose the scroll.
-      const old = s.title, key = this.skey(s);
-      const setTitle = t => { // by key: an enrich landing meanwhile replaces the row objects
-        const row = (this.selected?.sessions || []).find(x => this.skey(x) === key);
+      const old = s.title, key = this.skey(s), group = this.selectedKey;
+      // By key, in the group the rename came from: an enrich landing meanwhile replaces the
+      // row objects, and another directory can hold the same id (Kiro v1).
+      const setTitle = t => {
+        const g = (this.summary?.groups || []).find(x => this.gkey(x) === group);
+        const row = (g?.sessions || []).find(x => this.skey(x) === key);
         if (row) row.title = t;
       };
       setTitle(title);

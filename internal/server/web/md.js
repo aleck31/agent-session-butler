@@ -122,8 +122,9 @@
         continue;
       }
 
-      // Paragraph: consecutive non-blank lines that start nothing else.
-      const para = [];
+      // Paragraph: consecutive non-blank lines that start nothing else. The first line
+      // is taken unconditionally — nothing above claimed it (e.g. `| text` that is no table).
+      const para = [lines[i++]];
       while (i < lines.length && lines[i].trim() &&
              !/^\s*```/.test(lines[i]) && !/^(#{1,6})\s/.test(lines[i]) &&
              !/^\s*>/.test(lines[i]) && !bullet.test(lines[i]) && !number.test(lines[i]) &&

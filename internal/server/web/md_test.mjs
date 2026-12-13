@@ -20,6 +20,7 @@ const cases = [
   ['ul',                  '- one\n- two',                    ['<ul>', '<li>one</li>'], []],
   ['ol',                  '1. one\n2. two',                  ['<ol>', '<li>one</li>'], []],
   ['table',               '| a | b |\n|---|---|\n| 1 | 2 |', ['<table>', '<th>a</th>', '<td>1</td>'], []],
+  ['pipe line, no table', '| ordinary output\nnext',      ['<p>| ordinary output<br>next</p>'], ['<table>']],
   ['blockquote',          '> quoted',                        ['<blockquote>', 'quoted'], []],
   ['hr',                  '---',                             ['<hr>'], []],
   ['http link',           '[x](https://example.com)',        ['<a href="https://example.com"'], []],
