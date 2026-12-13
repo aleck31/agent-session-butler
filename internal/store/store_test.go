@@ -881,6 +881,27 @@ func TestSameStoreDuplicateIDNeedsCwdOrConfirmation(t *testing.T) {
 		}
 	})
 
+	// A v2 copy of the id makes the hits mixed, which must not let a cwd-narrowed
+	// delete of one v1 row slip past the guard while the CLI takes the other.
+	t.Run("a copy in another store does not open a gap", func(t *testing.T) {
+		c := sess("dupe", "Kiro", "/proj/c", 3000)
+		c.Store, c.CacheKey = "v2", "/kiro/dupe.json"
+		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{a, b, c}}
+		s := newTestStore(f)
+
+		if _, err := s.DeleteByID("dupe", "", "/proj/a", false); !errors.Is(err, ErrAmbiguousID) || len(f.deleted) != 0 {
+			t.Fatalf("v1 delete with a v2 copy present: err %v, deleted %v; want a refusal", err, f.deleted)
+		}
+		removed, err := s.DeleteByID("dupe", "", "/proj/a", true)
+		if err != nil || len(removed) != 2 || len(f.deleted) != 1 {
+			t.Fatalf("confirmed: err %v, removed %d, calls %d; want the two v1 rows in one call", err, len(removed), len(f.deleted))
+		}
+		// The v2 copy is deleted precisely, so it needs no confirmation.
+		if removed, err := s.DeleteByID("dupe", "", "/proj/c", false); err != nil || len(removed) != 1 || removed[0].Store != "v2" {
+			t.Errorf("v2 delete: err %v, removed %v; want just the v2 copy", err, removed)
+		}
+	})
+
 	t.Run("confirmation deletes once and reports every session that went", func(t *testing.T) {
 		s, f := newStore()
 		// Populate the cache so the purge can be checked.

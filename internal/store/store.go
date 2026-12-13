@@ -376,30 +376,46 @@ func (s *Store) DeleteByID(id, store, path string, allWithID bool) ([]agent.Sess
 	// The guard deliberately ignores path: narrowing by cwd cannot narrow the delete,
 	// because the agent removes every session carrying this id. Honouring path here
 	// would make one look precise and silently take the others with it.
-	if wide, _ := s.findAll(id, store, ""); sharedDeleteScope(wide) {
-		if !allWithID {
-			return nil, errSharedID(id, wide)
-		}
-		// One call takes them all, so the rest are reported rather than deleted again —
-		// but every cache entry has to go, not just the one that was passed in.
-		if err := s.Delete(wide[0]); err != nil {
+	wide, _ := s.findAll(id, store, "")
+	together := wide
+	if !sharedDeleteScope(wide) {
+		_, sess, err := s.findSession(id, store, path)
+		if err != nil {
 			return nil, err
 		}
-		s.mu.Lock()
-		for _, sess := range wide[1:] {
-			s.forgetLocked(sess.CacheKey)
+		// A copy in another store keeps wide from being shared, but the store holding
+		// sess may still delete its siblings along with it.
+		together = deletedWith(sess, wide)
+	}
+	if len(together) > 1 && !allWithID {
+		return nil, errSharedID(id, together)
+	}
+	// One call takes them all, so the rest are reported rather than deleted again —
+	// but every cache entry has to go, not just the one that was passed in.
+	if err := s.Delete(together[0]); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	for _, sess := range together[1:] {
+		s.forgetLocked(sess.CacheKey)
+	}
+	s.mu.Unlock()
+	return together, nil
+}
+
+// deletedWith returns sess and every other hit its agent's delete removes with it:
+// those in the same store when that store deletes by id. sess comes first.
+func deletedWith(sess agent.Session, hits []agent.Session) []agent.Session {
+	out := []agent.Session{sess}
+	if sess.Extra["deleteScope"] != "id" {
+		return out
+	}
+	for _, h := range hits {
+		if h.CacheKey != sess.CacheKey && h.Agent == sess.Agent && h.Store == sess.Store && h.Extra["deleteScope"] == "id" {
+			out = append(out, h)
 		}
-		s.mu.Unlock()
-		return wide, nil
 	}
-	_, sess, err := s.findSession(id, store, path)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.Delete(sess); err != nil {
-		return nil, err
-	}
-	return []agent.Session{sess}, nil
+	return out
 }
 
 // sharedDeleteScope reports whether these matches are several sessions the agent
