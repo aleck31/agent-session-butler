@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -324,92 +325,86 @@ func (a ClaudeCodeAgent) Rename(s Session, title string) error {
 	if path == "" {
 		return errors.New("session has no file")
 	}
-	sessionID := s.ID
-
-	tmp := path + ".asbutler-tmp"
-	out, err := os.Create(tmp)
+	info, err := os.Stat(path)
 	if err != nil {
 		return err
 	}
-	wrote := false
-	lines := 0
-	forEachLine(path, func(line string) bool {
-		var obj map[string]any
-		if json.Unmarshal([]byte(line), &obj) == nil {
-			if t, _ := obj["type"].(string); t == "custom-title" {
-				obj["customTitle"] = title
-				if b, e := json.Marshal(obj); e == nil {
-					line = string(b)
-					wrote = true
+	return replaceFile(path, info.Mode().Perm(), func(w *bufio.Writer) error {
+		wrote := false
+		lines := 0
+		err := forEachLine(path, func(line string) bool {
+			var obj map[string]any
+			if json.Unmarshal([]byte(line), &obj) == nil {
+				if t, _ := obj["type"].(string); t == "custom-title" {
+					obj["customTitle"] = title
+					if b, e := json.Marshal(obj); e == nil {
+						line = string(b)
+						wrote = true
+					}
 				}
 			}
-		}
-		fmt.Fprintln(out, line)
-		lines++
-		return true
-	})
-	if lines == 0 {
-		out.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("read no lines from %s", path)
-	}
-	// A session nobody has named has no such row; add one so the title sticks.
-	if !wrote {
-		row, err := json.Marshal(map[string]any{"type": "custom-title", "customTitle": title, "sessionId": sessionID})
+			fmt.Fprintln(w, line)
+			lines++
+			return true
+		})
 		if err != nil {
-			out.Close()
-			os.Remove(tmp)
-			return err
+			return fmt.Errorf("reading %s: %w", path, err)
 		}
-		fmt.Fprintln(out, string(row))
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	// Rename over the original only once the replacement is complete on disk.
-	return os.Rename(tmp, path)
+		if lines == 0 {
+			return fmt.Errorf("read no lines from %s", path)
+		}
+		// A session nobody has named has no such row; add one so the title sticks.
+		if !wrote {
+			row, err := json.Marshal(map[string]any{"type": "custom-title", "customTitle": title, "sessionId": s.ID})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(w, string(row))
+		}
+		return nil
+	})
 }
 
 // claudeRewriteCwd streams src to dst, setting each JSON line's cwd to newCwd.
-// Non-JSON lines are copied verbatim. Errors (and reading nothing) return an
-// error so a move never deletes the source after a failed write.
+// Non-JSON lines are copied verbatim. dst may be src itself. Errors (and reading
+// nothing) return an error so a move never deletes the source after a failed write.
 func claudeRewriteCwd(src, dst, newCwd, id string) error {
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(src); err == nil {
+		mode = info.Mode().Perm()
 	}
-	lines := 0
-	forEachLine(src, func(line string) bool {
-		var obj map[string]any
-		if json.Unmarshal([]byte(line), &obj) == nil {
-			// sessionId too: Claude files a session as <sessionId>.jsonl, and a copy is a new session.
-			_, hasCwd := obj["cwd"]
-			_, hasID := obj["sessionId"]
-			if hasCwd {
-				obj["cwd"] = newCwd
-			}
-			if hasID {
-				obj["sessionId"] = id
-			}
-			if hasCwd || hasID {
-				if b, e := json.Marshal(obj); e == nil {
-					line = string(b)
+	return replaceFile(dst, mode, func(w *bufio.Writer) error {
+		lines := 0
+		err := forEachLine(src, func(line string) bool {
+			var obj map[string]any
+			if json.Unmarshal([]byte(line), &obj) == nil {
+				// sessionId too: Claude files a session as <sessionId>.jsonl, and a copy is a new session.
+				_, hasCwd := obj["cwd"]
+				_, hasID := obj["sessionId"]
+				if hasCwd {
+					obj["cwd"] = newCwd
+				}
+				if hasID {
+					obj["sessionId"] = id
+				}
+				if hasCwd || hasID {
+					if b, e := json.Marshal(obj); e == nil {
+						line = string(b)
+					}
 				}
 			}
+			fmt.Fprintln(w, line)
+			lines++
+			return true
+		})
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", src, err)
 		}
-		fmt.Fprintln(out, line)
-		lines++
-		return true
+		if lines == 0 {
+			return fmt.Errorf("read no lines from %s", src)
+		}
+		return nil
 	})
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if lines == 0 {
-		os.Remove(dst)
-		return fmt.Errorf("read no lines from %s", src)
-	}
-	return nil
 }
 
 // claudeEncodeCwd maps a working directory to Claude's project dir name: every

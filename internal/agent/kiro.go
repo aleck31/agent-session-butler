@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -298,7 +299,11 @@ func kiroPatchJSON(jsonPath string, fields map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(jsonPath, out, 0o644)
+	// Never in place: the .json carries the whole conversation, so a short write loses it.
+	return replaceFile(jsonPath, 0o644, func(w *bufio.Writer) error {
+		_, err := w.Write(out)
+		return err
+	})
 }
 
 // Enrich fills only the message count for Kiro (the title is already known from

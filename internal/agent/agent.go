@@ -189,11 +189,12 @@ func shortTail(id string) string {
 
 // forEachLine streams a file line by line, calling handle for each until it
 // returns false (stop) or EOF. Uses a large buffer because some Claude jsonl
-// files have single lines of many MB.
-func forEachLine(path string, handle func(line string) bool) {
+// files have single lines of many MB. The error matters to anything that writes
+// back what it read: a read cut short (a line over 64 MB, an I/O error) is a prefix.
+func forEachLine(path string, handle func(line string) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
 
@@ -202,9 +203,36 @@ func forEachLine(path string, handle func(line string) bool) {
 	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
 	for sc.Scan() {
 		if !handle(sc.Text()) {
-			return
+			return nil
 		}
 	}
+	return sc.Err()
+}
+
+// replaceFile writes path's new content to a fresh temp file beside it and renames
+// it over path only once every write succeeded, so a full disk or a concurrent
+// writer never leaves path truncated or interleaved.
+func replaceFile(path string, mode os.FileMode, write func(w *bufio.Writer) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".asbutler-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // a no-op once the rename has consumed it
+	w := bufio.NewWriter(tmp)
+	err = write(w)
+	if err == nil {
+		err = w.Flush() // bufio keeps the first write error, so this reports any of them
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // appendBlock joins consecutive text blocks with a blank line, so several parts
