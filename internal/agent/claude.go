@@ -44,6 +44,7 @@ func (a ClaudeCodeAgent) Scan() []Session {
 		return nil
 	}
 
+	live := claudeLiveSessions()
 	var out []Session
 	for _, d := range projectDirs {
 		if !d.IsDir() {
@@ -62,6 +63,7 @@ func (a ClaudeCodeAgent) Scan() []Session {
 				continue
 			}
 			if s, ok := a.parse(filepath.Join(dir, f.Name()), d.Name()); ok {
+				s.Locked = live[s.ID]
 				if claudeEncodeCwd(s.Cwd) == d.Name() {
 					dirCwd = s.Cwd
 				}
@@ -78,6 +80,35 @@ func (a ClaudeCodeAgent) Scan() []Session {
 		out = append(out, inDir...)
 	}
 	return out
+}
+
+// claudeLiveSessions returns the ids of sessions a running Claude holds: each Claude
+// process writes ~/.claude/sessions/<pid>.json naming the session it has open.
+func claudeLiveSessions() map[string]bool {
+	dir := filepath.Join(filepath.Dir(claudeProjectsRoot()), "sessions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	live := map[string]bool{}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var rec struct {
+			PID       int    `json:"pid"`
+			SessionID string `json:"sessionId"`
+		}
+		// A file outliving a crashed Claude names a dead pid, which unlocks it.
+		if json.Unmarshal(data, &rec) == nil && rec.SessionID != "" && rec.PID > 0 && pidAlive(rec.PID) {
+			live[rec.SessionID] = true
+		}
+	}
+	return live
 }
 
 // parse does a fast scan: read only the file's head to get cwd/sessionId (they
@@ -150,7 +181,7 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 		MessageCount: nil,
 		FileSize:     fileSize,
 		ModifiedAt:   modified,
-		Locked:       false,
+		Locked:       false, // set by Scan from the live-session records
 		CacheKey:     path,
 		FilePaths:    []string{path},
 	}, true

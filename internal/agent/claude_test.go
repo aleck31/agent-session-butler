@@ -2,7 +2,9 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -608,6 +610,33 @@ func TestClaudeRelocateRefusesAnExistingTarget(t *testing.T) {
 	for p, want := range map[string]string{src: "mine", other: "theirs"} {
 		if data, _ := os.ReadFile(p); !strings.Contains(string(data), want) {
 			t.Errorf("%s lost its content: %q", p, data)
+		}
+	}
+}
+
+// A session named by a live Claude process's sessions/<pid>.json is locked; a record left
+// by a process that has exited is not.
+func TestClaudeSessionHeldByARunningClaudeIsLocked(t *testing.T) {
+	home := sandboxHome(t)
+	writeClaudeSession(t, claudeEncodeCwd("/p"), "live", userLine("live", "/p", "q"))
+	writeClaudeSession(t, claudeEncodeCwd("/p"), "gone", userLine("gone", "/p", "q"))
+	exited := exec.Command("true")
+	if err := exited.Run(); err != nil {
+		t.Skip("no `true` to get a dead pid from")
+	}
+	dir := filepath.Join(home, ".claude", "sessions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for pid, id := range map[int]string{os.Getpid(): "live", exited.Process.Pid: "gone"} {
+		rec := fmt.Sprintf(`{"pid":%d,"sessionId":%q}`, pid, id)
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range (ClaudeCodeAgent{}).Scan() {
+		if want := s.ID == "live"; s.Locked != want {
+			t.Errorf("%s: locked = %v, want %v", s.ID, s.Locked, want)
 		}
 	}
 }
