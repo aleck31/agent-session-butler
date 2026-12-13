@@ -285,19 +285,33 @@ func (a ClaudeCodeAgent) Relocate(s Session, newCwd string, asCopy bool) (string
 	if src == "" {
 		return "", errors.New("session has no file")
 	}
-	destDir := filepath.Join(claudeProjectsRoot(), claudeEncodeCwd(newCwd))
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return "", err
+	enc := claudeEncodeCwd(newCwd)
+	if len(enc) > claudeMaxDirName {
+		return "", fmt.Errorf("%w: %s is too long for Claude's project-dir naming", ErrRelocateUnsupported, newCwd)
 	}
+	destDir := filepath.Join(claudeProjectsRoot(), enc)
 	id := s.ID
 	if asCopy {
 		id = uuid.NewString()
 	}
 	dst := filepath.Join(destDir, id+".jsonl")
+	// The encoding is lossy, so another cwd can land on this very file: then the move is an
+	// in-place rewrite, and removing "the source" afterwards would delete the result.
+	inPlace := false
+	if info, err := os.Stat(dst); err == nil {
+		srcInfo, serr := os.Stat(src)
+		if serr != nil || !os.SameFile(info, srcInfo) {
+			return "", fmt.Errorf("%s already exists", dst)
+		}
+		inPlace = true
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", err
+	}
 	if err := claudeRewriteCwd(src, dst, newCwd, id); err != nil {
 		return "", err
 	}
-	if !asCopy {
+	if !asCopy && !inPlace {
 		_ = os.Remove(src) // move: drop the original after writing the new file
 	}
 	return id, nil
@@ -407,11 +421,27 @@ func claudeRewriteCwd(src, dst, newCwd, id string) error {
 	})
 }
 
-// claudeEncodeCwd maps a working directory to Claude's project dir name: every
-// '/' and '.' becomes '-'.
+// claudeEncodeCwd maps a working directory to Claude's project dir name: every UTF-16
+// code unit that is not an ASCII letter or digit becomes '-' (Claude's JS
+// replace(/[^a-zA-Z0-9]/g, '-')), so `_`, spaces and Windows' `C:\` fold too.
 func claudeEncodeCwd(cwd string) string {
-	return strings.NewReplacer("/", "-", ".", "-").Replace(cwd)
+	var b strings.Builder
+	for _, r := range cwd {
+		switch {
+		case r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'):
+			b.WriteRune(r)
+		case r > 0xFFFF: // a surrogate pair in JS: two code units
+			b.WriteString("--")
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
+
+// claudeMaxDirName is where Claude stops using the plain encoding and appends a hash
+// this tool cannot reproduce; relocating past it would file the session where Claude never looks.
+const claudeMaxDirName = 200
 
 // extractText pulls plain text from a `message` field (content may be a string
 // or an array of parts).

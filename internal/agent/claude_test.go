@@ -351,6 +351,10 @@ func TestClaudeEncodeCwd(t *testing.T) {
 		{"/home/u/proj", "-home-u-proj"},
 		{"/home/u/my.proj", "-home-u-my-proj"},
 		{"/home/u/a-b", "-home-u-a-b"},
+		{"/home/u/t_1 x", "-home-u-t-1-x"}, // every non-alphanumeric, not just / and .
+		{`C:\work\repo`, "C--work-repo"},
+		{"/a/中", "-a--"},  // one UTF-16 unit
+		{"/a/😀", "-a---"}, // a surrogate pair is two
 	} {
 		if got := claudeEncodeCwd(tc.in); got != tc.want {
 			t.Errorf("claudeEncodeCwd(%q) = %q, want %q", tc.in, got, tc.want)
@@ -567,6 +571,43 @@ func TestClaudeRenamedProjectDirFilesUnderTheNewCwd(t *testing.T) {
 	} {
 		if got[key] != want {
 			t.Errorf("%s: cwd = %q, want %q", key, got[key], want)
+		}
+	}
+}
+
+// The encoding is lossy, so a move can target the file it reads from; it must rewrite
+// in place, not truncate the source and then delete the result.
+func TestClaudeRelocateOntoItselfKeepsTheHistory(t *testing.T) {
+	sandboxHome(t)
+	cwd := "/home/u/proj"
+	path := writeClaudeSession(t, claudeEncodeCwd(cwd), "sid1", userLine("sid1", cwd, "q"), assistantLine("sid1", cwd, "a"))
+	s := ClaudeCodeAgent{}.Scan()[0]
+	for _, target := range []string{cwd, "/home/u_proj"} { // same cwd, and another that encodes alike
+		if _, err := (ClaudeCodeAgent{}).Relocate(s, target, false); err != nil {
+			t.Fatalf("relocate to %s: %v", target, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || strings.Count(string(data), "\n") != 2 || !strings.Contains(string(data), `"cwd":"`+target+`"`) {
+			t.Fatalf("after moving to %s: err %v, file %q", target, err, data)
+		}
+	}
+}
+
+// A move must not overwrite a different session already filed under the target name.
+func TestClaudeRelocateRefusesAnExistingTarget(t *testing.T) {
+	sandboxHome(t)
+	src := writeClaudeSession(t, claudeEncodeCwd("/old"), "sid1", userLine("sid1", "/old", "mine"))
+	other := writeClaudeSession(t, claudeEncodeCwd("/new"), "sid1", userLine("sid1", "/new", "theirs"))
+	s := ClaudeCodeAgent{}.Scan()[0]
+	if s.Cwd != "/old" {
+		s = ClaudeCodeAgent{}.Scan()[1]
+	}
+	if _, err := (ClaudeCodeAgent{}).Relocate(s, "/new", false); err == nil {
+		t.Fatal("expected a refusal")
+	}
+	for p, want := range map[string]string{src: "mine", other: "theirs"} {
+		if data, _ := os.ReadFile(p); !strings.Contains(string(data), want) {
+			t.Errorf("%s lost its content: %q", p, data)
 		}
 	}
 }
