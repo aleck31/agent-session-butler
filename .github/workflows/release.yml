@@ -20,7 +20,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable # latest supported Go; go.mod only sets the minimum to build from source
           cache: true
 
       # A tag that disagrees with the version constant produces a binary that

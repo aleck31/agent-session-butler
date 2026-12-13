@@ -22,7 +22,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable # latest supported Go; go.mod only sets the minimum to build from source
           cache: true
 
       # The same script you run locally before pushing, so a local pass and a CI
@@ -47,7 +47,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable # latest supported Go; go.mod only sets the minimum to build from source
           cache: true
 
       # Split out of check.sh's cross-compile step so a failure names the target.
