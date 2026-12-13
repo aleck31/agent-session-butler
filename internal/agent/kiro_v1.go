@@ -254,6 +254,7 @@ func (a KiroAgent) transcriptV1(s Session, opts TranscriptOptions) ([]Turn, erro
 
 	var messages []Message
 	var userInput []bool
+	pending := map[string]toolRef{} // tool_use id → the call
 	for _, e := range kiroV1History(blob) {
 		// The user side is either a prompt someone typed or the results of the
 		// tools the previous assistant message asked for.
@@ -268,6 +269,13 @@ func (a KiroAgent) transcriptV1(s Session, opts TranscriptOptions) ([]Turn, erro
 			}
 			messages = append(messages, m)
 			userInput = append(userInput, true)
+		}
+		// Results answer the previous entry's calls, so they attach before this entry's own.
+		// A call the user cancelled gets its result under its own key, in the same shape.
+		for _, key := range []string{"ToolUseResults", "CancelledToolUses"} {
+			if raw, ok := e.User.Content[key]; ok {
+				kiroV1AttachResults(messages, pending, raw, opts.Bodies)
+			}
 		}
 
 		m := Message{Role: "assistant"}
@@ -305,6 +313,9 @@ func (a KiroAgent) transcriptV1(s Session, opts TranscriptOptions) ([]Turn, erro
 						call.Args = readableBody(args)
 					}
 					m.Tools = append(m.Tools, call)
+					if u.ID != "" {
+						pending[u.ID] = toolRef{len(messages), len(m.Tools) - 1} // m is appended at len(messages)
+					}
 				}
 			}
 		}
@@ -312,26 +323,21 @@ func (a KiroAgent) transcriptV1(s Session, opts TranscriptOptions) ([]Turn, erro
 			messages = append(messages, m)
 			userInput = append(userInput, false)
 		}
-
-		// Tool results arrive on the *next* entry's user side, so attach them to the
-		// assistant message just recorded.
-		if raw, ok := e.User.Content["ToolUseResults"]; ok {
-			kiroV1AttachResults(messages, raw, opts.Bodies)
-		}
 	}
 
 	turns := groupTurns(messages, func(i int) bool { return userInput[i] })
 	return turns, nil
 }
 
-// kiroV1AttachResults puts tool output onto the most recent message that is still
-// waiting for it.
-func kiroV1AttachResults(messages []Message, raw json.RawMessage, bodies bool) {
+// kiroV1AttachResults puts each tool output on the call its tool_use_id names, or,
+// without a match, on the most recent message still waiting for one.
+func kiroV1AttachResults(messages []Message, pending map[string]toolRef, raw json.RawMessage, bodies bool) {
 	var res struct {
 		Results []struct {
 			ToolUseID string `json:"tool_use_id"`
 			Content   []struct {
-				Text string `json:"Text"`
+				Text string          `json:"Text"`
+				JSON json.RawMessage `json:"Json"` // the other item shape: structured output
 			} `json:"content"`
 		} `json:"tool_use_results"`
 	}
@@ -342,6 +348,11 @@ func kiroV1AttachResults(messages []Message, raw json.RawMessage, bodies bool) {
 		var body strings.Builder
 		for _, c := range r.Content {
 			body.WriteString(c.Text)
+			body.Write(c.JSON)
+		}
+		if ref, ok := pending[r.ToolUseID]; ok && r.ToolUseID != "" {
+			ref.setOutput(messages, body.String(), bodies)
+			continue
 		}
 		// Walk back to the last message with an unfilled tool call.
 		for i := len(messages) - 1; i >= 0; i-- {

@@ -164,6 +164,32 @@ func (a CodexAgent) Scan() []Session {
 	return out
 }
 
+// codexOutputText flattens a tool output, which is a string or an array of
+// input_text / input_image parts; images are noted, never inlined (they are base64).
+func codexOutputText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) != nil {
+		return string(raw)
+	}
+	var b strings.Builder
+	for _, part := range parts {
+		switch part.Type {
+		case "input_image":
+			b.WriteString("[image]\n")
+		default:
+			b.WriteString(part.Text)
+		}
+	}
+	return b.String()
+}
+
 // codexInjectedUserTags are wrapper tags Codex injects as `user` messages —
 // environment preambles and control notices, not turns the human typed. Matched
 // by name rather than "any leading <tag>", so a real message that happens to
@@ -402,7 +428,7 @@ func (a CodexAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error
 		return nil, errors.New("session has no rollout file")
 	}
 
-	pending := map[string]*ToolCall{}
+	pending := map[string]toolRef{}
 	var turns []Message
 	var userInput []bool
 
@@ -411,13 +437,13 @@ func (a CodexAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error
 			Type      string `json:"type"`
 			Timestamp string `json:"timestamp"`
 			Payload   struct {
-				Type    string `json:"type"`
-				Role    string `json:"role"`
-				Name    string `json:"name"`
-				CallID  string `json:"call_id"`
-				Args    string `json:"arguments"`
-				Input   string `json:"input"`
-				Output  string `json:"output"`
+				Type    string          `json:"type"`
+				Role    string          `json:"role"`
+				Name    string          `json:"name"`
+				CallID  string          `json:"call_id"`
+				Args    string          `json:"arguments"`
+				Input   string          `json:"input"`
+				Output  json.RawMessage `json:"output"` // a string, or content parts
 				Content []struct {
 					Type string `json:"type"`
 					Text string `json:"text"`
@@ -465,15 +491,12 @@ func (a CodexAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error
 			last := &turns[len(turns)-1]
 			last.Tools = append(last.Tools, call)
 			if p.CallID != "" {
-				pending[p.CallID] = &last.Tools[len(last.Tools)-1]
+				pending[p.CallID] = toolRef{len(turns) - 1, len(last.Tools) - 1}
 			}
 
 		case "function_call_output", "custom_tool_call_output":
-			if call, ok := pending[p.CallID]; ok {
-				call.OutputBytes = len(p.Output)
-				if opts.Bodies {
-					call.Output = readableBody(p.Output)
-				}
+			if ref, ok := pending[p.CallID]; ok {
+				ref.setOutput(turns, codexOutputText(p.Output), opts.Bodies)
 			}
 		}
 		return true

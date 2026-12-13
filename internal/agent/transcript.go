@@ -63,6 +63,19 @@ type ToolCall struct {
 	Output      string `json:"output,omitempty"`
 }
 
+// toolRef locates a call by index: a pointer into Message.Tools is left on the old
+// array once a later call grows the slice, and the result written there is lost.
+type toolRef struct{ msg, tool int }
+
+// setOutput records a tool's result on the call ref points at.
+func (r toolRef) setOutput(ms []Message, body string, bodies bool) {
+	call := &ms[r.msg].Tools[r.tool]
+	call.OutputBytes = len(body)
+	if bodies {
+		call.Output = readableBody(body)
+	}
+}
+
 // TranscriptOptions selects a slice of a session and how much of it to load.
 // Sessions reach 97 MB, so a reader must never assume it can hold one whole.
 type TranscriptOptions struct {

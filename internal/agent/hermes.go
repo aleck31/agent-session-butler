@@ -363,7 +363,7 @@ func (a HermesAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, erro
 	}
 	defer conn.Close()
 
-	rows, err := conn.Query(`SELECT role, content, tool_name, tool_calls, timestamp
+	rows, err := conn.Query(`SELECT role, content, tool_name, tool_calls, tool_call_id, timestamp
 		FROM messages WHERE session_id = ? ORDER BY id`, s.ID)
 	if err != nil {
 		return nil, err
@@ -372,24 +372,24 @@ func (a HermesAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, erro
 
 	var turns []Message
 	var userInput []bool
+	pending := map[string]toolRef{} // call id → the call, so each result finds its own
 	for rows.Next() {
 		var role string
-		var content, toolName, toolCalls sql.NullString
+		var content, toolName, toolCalls, toolCallID sql.NullString
 		var ts sql.NullFloat64
-		if rows.Scan(&role, &content, &toolName, &toolCalls, &ts) != nil {
+		if rows.Scan(&role, &content, &toolName, &toolCalls, &toolCallID, &ts) != nil {
 			continue
 		}
 		body := content.String
 
 		if role == "tool" {
-			// Attach to the assistant turn that called it.
+			if ref, ok := pending[toolCallID.String]; ok && toolCallID.String != "" {
+				ref.setOutput(turns, body, opts.Bodies)
+				continue
+			}
+			// No id to match on: attach to the assistant turn that called it.
 			if len(turns) > 0 && len(turns[len(turns)-1].Tools) > 0 {
-				last := &turns[len(turns)-1]
-				call := &last.Tools[len(last.Tools)-1]
-				call.OutputBytes = len(body)
-				if opts.Bodies {
-					call.Output = readableBody(body)
-				}
+				toolRef{len(turns) - 1, len(turns[len(turns)-1].Tools) - 1}.setOutput(turns, body, opts.Bodies)
 				continue
 			}
 			// Orphaned result: show it rather than dropping it silently.
@@ -411,6 +411,11 @@ func (a HermesAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, erro
 		}
 		if tc := toolCalls.String; tc != "" && tc != "null" {
 			turn.Tools = append(turn.Tools, hermesToolCalls(tc, opts.Bodies)...)
+			for i, id := range hermesCallIDs(tc) {
+				if id != "" {
+					pending[id] = toolRef{len(turns), i} // turn is appended at len(turns)
+				}
+			}
 		}
 		turns = append(turns, turn)
 		userInput = append(userInput, role == "user")
@@ -422,6 +427,21 @@ func (a HermesAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, erro
 
 // hermesToolCalls parses the tool_calls column, which holds the provider's own
 // JSON array; an unrecognised shape yields one opaque entry rather than nothing.
+// hermesCallIDs returns each call's id in the order hermesToolCalls lists them.
+func hermesCallIDs(raw string) []string {
+	var calls []struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(raw), &calls) != nil {
+		return nil
+	}
+	ids := make([]string, len(calls))
+	for i, c := range calls {
+		ids[i] = c.ID
+	}
+	return ids
+}
+
 func hermesToolCalls(raw string, bodies bool) []ToolCall {
 	var calls []struct {
 		Function struct {

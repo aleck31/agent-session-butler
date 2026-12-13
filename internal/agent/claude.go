@@ -506,7 +506,7 @@ func (a ClaudeCodeAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, 
 		return nil, errors.New("session has no conversation file")
 	}
 
-	pending := map[string]*ToolCall{}
+	pending := map[string]toolRef{}
 	var turns []Message
 	var userInput []bool
 
@@ -569,15 +569,12 @@ func (a ClaudeCodeAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, 
 						call.Args = readableBody(args)
 					}
 					turn.Tools = append(turn.Tools, call)
-					pending[p.ID] = &turn.Tools[len(turn.Tools)-1]
+					pending[p.ID] = toolRef{len(turns), len(turn.Tools) - 1} // turn is appended at len(turns)
 				case "tool_result":
 					realUser = false
 					body := claudeResultText(p.Content)
-					if call, ok := pending[p.ToolUseID]; ok {
-						call.OutputBytes = len(body)
-						if opts.Bodies {
-							call.Output = readableBody(body)
-						}
+					if ref, ok := pending[p.ToolUseID]; ok {
+						ref.setOutput(turns, body, opts.Bodies)
 					}
 				}
 			}

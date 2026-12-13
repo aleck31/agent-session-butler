@@ -438,7 +438,7 @@ func (a KiroAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error)
 		return nil, errors.New("session has no conversation file")
 	}
 
-	pending := map[string]*ToolCall{} // toolUse and its toolResult arrive separately
+	pending := map[string]toolRef{} // toolUse and its toolResult arrive separately
 	var turns []Message
 	var userAt []bool
 
@@ -464,24 +464,30 @@ func (a KiroAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error)
 				var tr struct {
 					ToolUseID string `json:"toolUseId"`
 					Content   []struct {
-						Data string `json:"data"`
+						Kind string          `json:"kind"`
+						Data json.RawMessage `json:"data"` // text: a string; json and image: objects
 					} `json:"content"`
 				}
 				if json.Unmarshal(part.Data, &tr) != nil {
 					continue
 				}
-				call, ok := pending[tr.ToolUseID]
+				ref, ok := pending[tr.ToolUseID]
 				if !ok {
 					continue
 				}
 				var body strings.Builder
 				for _, c := range tr.Content {
-					body.WriteString(c.Data)
+					var text string
+					switch {
+					case c.Kind == "image":
+						body.WriteString("[image]\n") // raw bytes, never inlined
+					case json.Unmarshal(c.Data, &text) == nil:
+						body.WriteString(text)
+					default:
+						body.Write(c.Data)
+					}
 				}
-				call.OutputBytes = body.Len()
-				if opts.Bodies {
-					call.Output = readableBody(body.String())
-				}
+				ref.setOutput(turns, body.String(), opts.Bodies)
 			}
 			return true
 		}
@@ -524,7 +530,7 @@ func (a KiroAgent) Transcript(s Session, opts TranscriptOptions) ([]Turn, error)
 					call.Args = readableBody(args)
 				}
 				turn.Tools = append(turn.Tools, call)
-				pending[tu.ToolUseID] = &turn.Tools[len(turn.Tools)-1]
+				pending[tu.ToolUseID] = toolRef{len(turns), len(turn.Tools) - 1} // turn is appended at len(turns)
 			}
 		}
 		turns = append(turns, turn)

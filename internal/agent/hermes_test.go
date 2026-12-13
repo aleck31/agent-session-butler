@@ -42,7 +42,7 @@ func newHermesDB(t *testing.T, path string, rows []hermesRow, routing []string) 
 		`CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, title TEXT, cwd TEXT,
 			message_count INTEGER, started_at REAL, ended_at REAL, archived INTEGER)`,
 		`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT,
-			role TEXT, content TEXT, tool_name TEXT, tool_calls TEXT, timestamp REAL)`,
+			role TEXT, content TEXT, tool_call_id TEXT, tool_name TEXT, tool_calls TEXT, timestamp REAL)`,
 		`CREATE TABLE gateway_routing (entry_json TEXT)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
