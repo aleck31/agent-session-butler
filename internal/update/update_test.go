@@ -171,3 +171,34 @@ func sandboxCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("LocalAppData", filepath.Join(dir, "cache")) // windows
 }
+
+// fakeBinary writes a script that prints out for `version`, ignoring the update opt-out.
+func fakeBinary(t *testing.T, out string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script stands in for the binary")
+	}
+	p := filepath.Join(t.TempDir(), "asbutler")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nprintf '"+out+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// An old binary announcing the target as available must not pass as the target.
+func TestVerifyBinaryRequiresTheExactVersion(t *testing.T) {
+	cases := []struct {
+		name, out string
+		ok        bool
+	}{
+		{"exact", "asbutler v0.8.11\\n", true},
+		{"old binary announcing the target", "asbutler v0.8.10\\n\\nA newer release is available: v0.8.11\\n", false},
+		{"prefix of a longer version", "asbutler v0.8.110\\n", false},
+	}
+	for _, c := range cases {
+		err := verifyBinary(fakeBinary(t, c.out), "v0.8.11")
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok=%v", c.name, err, c.ok)
+		}
+	}
+}

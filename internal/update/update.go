@@ -254,14 +254,16 @@ func verifyBinary(path, tag string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "version").CombinedOutput()
+	cmd := exec.CommandContext(ctx, path, "version")
+	// No notice: an old binary's "newer release is available: <tag>" would otherwise pass.
+	cmd.Env = append(os.Environ(), "ASBUTLER_NO_UPDATE_CHECK=1")
+	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("the downloaded binary does not run: %w", err)
 	}
-	want := strings.TrimPrefix(tag, "v")
-	if !strings.Contains(string(out), want) {
-		return fmt.Errorf("the downloaded binary reports %q, expected %s",
-			strings.TrimSpace(string(out)), want)
+	got, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if want := "asbutler v" + strings.TrimPrefix(tag, "v"); strings.TrimSpace(got) != want {
+		return fmt.Errorf("the downloaded binary reports %q, expected %q", got, want)
 	}
 	return nil
 }
