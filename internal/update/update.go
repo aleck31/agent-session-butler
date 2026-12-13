@@ -177,10 +177,29 @@ func Apply(ctx context.Context, tag string) (string, error) {
 	}
 	// Rename, never write in place: macOS caches a code signature per inode and
 	// SIGKILLs a binary whose bytes changed underneath it (ADR-0004).
-	if err := os.Rename(stage, exe); err != nil {
+	if err := replaceExe(stage, exe); err != nil {
 		return "", fmt.Errorf("could not replace %s: %w", exe, err)
 	}
 	return exe, nil
+}
+
+// replaceExe renames stage over exe. Windows refuses to replace a running .exe but
+// lets it be renamed, so there the old one moves aside to exe+".old" first, and the
+// next update removes it.
+func replaceExe(stage, exe string) error {
+	if runtime.GOOS != "windows" {
+		return os.Rename(stage, exe)
+	}
+	old := exe + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		return err
+	}
+	if err := os.Rename(stage, exe); err != nil {
+		_ = os.Rename(old, exe) // put the working binary back
+		return err
+	}
+	return nil
 }
 
 // download fetches the asset anonymously, falling back to gh as LatestRelease does.
