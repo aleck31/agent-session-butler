@@ -7,7 +7,7 @@ name: CI
 # paths get a compile check, not a test run. See "CI" in README.md.
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

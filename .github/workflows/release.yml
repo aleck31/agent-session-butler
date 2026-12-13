@@ -37,7 +37,7 @@ jobs:
           fi
 
       # Same checks as CI, so a tag cannot publish something that would have
-      # failed on master.
+      # failed on main.
       - name: checks
         run: ./scripts/check.sh --quick
 

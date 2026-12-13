@@ -228,7 +228,7 @@ Run it before pushing. There is deliberately **no git hook** to do that for you:
 
 Two workflows under `.github/workflows/`:
 
-- **CI** (push to master, PRs): runs `scripts/check.sh`, plus a per-target build matrix so a failure names the platform.
+- **CI** (push to main, PRs): runs `scripts/check.sh`, plus a per-target build matrix so a failure names the platform.
 - **Release** (on a `v*` tag): builds the five assets `install.sh` expects and publishes them.
 
 Both run on Linux only. Go cross-compiles without the target platform and the SQLite driver is pure Go (CGO off), so every release binary is produced there; a macOS runner would cost roughly ten times as much on a private repo for coverage of two small build-tagged branches. The trade-off is that `lock_unix.go` and `lock_windows.go` are compile-checked on every target but behaviour-tested only on Linux, so a live-PID check that compiles yet misbehaves on macOS or Windows would ship. Worth revisiting if this repo goes public, where those runners are free.
