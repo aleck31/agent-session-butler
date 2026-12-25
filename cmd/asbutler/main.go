@@ -348,6 +348,15 @@ func takeSelectorFlags(cmd string, args []string) (rest []string, store, path st
 	return rest, store, path
 }
 
+// rejectUnknownFlag exits before anything is touched: a misspelled --path taken for one more id
+// would leave the real id unnarrowed. No id starts with "-", and a directory that does is ./-x.
+func rejectUnknownFlag(cmd, arg string) {
+	if strings.HasPrefix(arg, "-") {
+		fmt.Fprintf(os.Stderr, "%s: unknown flag %q\n", cmd, arg)
+		os.Exit(2)
+	}
+}
+
 // resolveSelectorPath resolves a --path value the same way the list filter does.
 func resolveSelectorPath(cmd, path string) (string, error) {
 	resolved, err := store.ExpandPath(path)
@@ -378,6 +387,7 @@ func cmdRm(args []string) {
 		case "--all-with-id":
 			allWithID = true
 		default:
+			rejectUnknownFlag("rm", a)
 			ids = append(ids, a)
 		}
 	}
@@ -449,6 +459,7 @@ func cmdRelocate(args []string, asCopy bool) {
 		if a == "-H" || a == "--human" {
 			human = true
 		} else {
+			rejectUnknownFlag(name, a)
 			pos = append(pos, a)
 		}
 	}
@@ -524,6 +535,9 @@ func cmdRename(args []string) {
 		if a == "-H" || a == "--human" {
 			human = true
 		} else {
+			if len(pos) == 0 { // after the id comes the title, which may start with "-"
+				rejectUnknownFlag("rename", a)
+			}
 			pos = append(pos, a)
 		}
 	}
@@ -775,6 +789,9 @@ func cmdWebUI(args []string) {
 			addr = strings.TrimPrefix(a, "--addr=")
 		case a == "--no-open":
 			open = false
+		default:
+			fmt.Fprintf(os.Stderr, "webui: unknown argument %q\n", a)
+			os.Exit(2)
 		}
 	}
 

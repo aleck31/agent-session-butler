@@ -97,6 +97,9 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		"cp without a target":  {"cp", "someid"},
 		"rename without title": {"rename", "someid"},
 		"rm without ids":       {"rm"},
+		"misspelled rm flag":   {"rm", "someid", "--paht", "/tmp"},
+		"misspelled mv flag":   {"mv", "someid", "--paht=/tmp", "/tmp"},
+		"unknown webui flag":   {"webui", "--no-opne"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := run(t, bin, env, args...)
