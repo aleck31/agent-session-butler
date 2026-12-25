@@ -127,6 +127,11 @@ func (a KiroAgent) enrichV3(s Session) Session {
 		}
 		switch typ, _ := topLevelString(line[j:], "type"); typ {
 		case "user":
+			source, _ := topLevelString(line[j:], "source")
+			content, _ := topLevelString(line[j:], "content")
+			if kiroV3SteerMark(source, content) {
+				return true
+			}
 			t.user++
 			inReply = false
 		case "tool_result":
@@ -145,6 +150,12 @@ func (a KiroAgent) enrichV3(s Session) Session {
 	return t.apply(s)
 }
 
+// kiroV3SteerMark reports whether a user row is Kiro noting that queued steering was cleared, usually
+// after a turn ends, not something said. Empty alone does not tell: a prompt can be just an image.
+func kiroV3SteerMark(source, content string) bool {
+	return source == "steer" && strings.TrimSpace(content) == ""
+}
+
 func (a KiroAgent) transcriptV3(s Session, opts TranscriptOptions) ([]Turn, error) {
 	path := filepath.Join(s.Extra["dir"], "messages.jsonl")
 	if !fileExists(path) {
@@ -160,6 +171,7 @@ func (a KiroAgent) transcriptV3(s Session, opts TranscriptOptions) ([]Turn, erro
 			Payload   struct {
 				Type       string          `json:"type"`
 				Content    json.RawMessage `json:"content"`
+				Source     string          `json:"source"`
 				ToolCallID string          `json:"toolCallId"`
 				ToolName   string          `json:"toolName"`
 				Args       json.RawMessage `json:"args"`
@@ -178,6 +190,9 @@ func (a KiroAgent) transcriptV3(s Session, opts TranscriptOptions) ([]Turn, erro
 		case "user", "assistant":
 			var text string
 			_ = json.Unmarshal(p.Content, &text)
+			if p.Type == "user" && kiroV3SteerMark(p.Source, text) {
+				return true
+			}
 			messages = append(messages, Message{Role: p.Type, Text: strings.TrimSpace(text), At: at})
 			userAt = append(userAt, p.Type == "user")
 		case "tool_call":

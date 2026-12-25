@@ -347,3 +347,25 @@ func TestKiroInstalledWithOnlyTheV3Store(t *testing.T) {
 		t.Error("Kiro not detected from a v3-only store")
 	}
 }
+
+// Kiro ends a turn by noting cleared steering as an empty user row. It opened a turn of its own, so
+// `show --tail 1` came back blank; an image sent without text looks alike but is a real prompt.
+func TestKiroV3SteeringMarkIsNotAMessage(t *testing.T) {
+	home := v3Sandbox(t)
+	mark := row("2026-10-22T03:02:00+00:00", `{"type":"user","content":"","source":"steer","_meta":{"kiro":{"steeringClearedIds":["x"]}}}`)
+	dir := writeV3(t, home, "h", "sess_x", "/p", "t",
+		row("2026-10-22T03:00:00+00:00", `{"type":"user","content":"go","source":"chat"}`),
+		row("2026-10-22T03:00:01+00:00", `{"type":"user","content":"faster","source":"steer"}`),
+		row("2026-10-22T03:01:00+00:00", `{"type":"user","content":"","source":"chat","images":["i"]}`),
+		row("2026-10-22T03:01:01+00:00", `{"type":"assistant","content":"A cat."}`), mark, mark)
+	s, _ := (KiroAgent{}).parseV3(dir)
+	checkBreakdown(t, (KiroAgent{}).Enrich(s), want{user: 3, agent: 1, tools: 0, thinking: -1})
+	turns, err := (KiroAgent{}).Transcript(s, TranscriptOptions{})
+	if err != nil || len(turns) != 3 {
+		t.Fatalf("turns = %d, %v; want 3", len(turns), err)
+	}
+	last := turns[2].Messages
+	if len(last) != 2 || last[1].Text != "A cat." {
+		t.Errorf("last turn = %+v, want the image prompt and its reply", last)
+	}
+}
