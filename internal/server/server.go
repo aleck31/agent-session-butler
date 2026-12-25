@@ -162,7 +162,8 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRelocate moves (or copies, if body.copy) a session to a new cwd.
-// Body: {"newCwd": "...", "copy": bool}. Returns {"id": <resulting id>}.
+// Body: {"newCwd": "...", "copy": bool}. Returns {"id": <resulting id>, "cwd": <where it
+// went>}, plus "note" when the move left something behind in the old directory.
 func (s *Server) handleRelocate(w http.ResponseWriter, r *http.Request) {
 	defer s.invalidate()
 	id := r.PathValue("id")
@@ -176,13 +177,17 @@ func (s *Server) handleRelocate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "expected JSON body with a non-empty \"newCwd\"")
 		return
 	}
-	newID, resolved, err := s.store.RelocateByID(id, req.Store, req.Path, req.NewCwd, req.Copy)
+	moved, err := s.store.RelocateByID(id, req.Store, req.Path, req.NewCwd, req.Copy)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	// cwd is the normalised target, so the UI can show where it really went.
-	writeJSON(w, http.StatusOK, map[string]string{"id": newID, "cwd": resolved})
+	res := map[string]string{"id": moved.ID, "cwd": moved.Cwd}
+	if moved.Note != "" {
+		res["note"] = moved.Note
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleRename sets a session's title in the owning agent's own metadata.

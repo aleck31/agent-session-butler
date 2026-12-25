@@ -123,7 +123,7 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 	if err != nil {
 		return Session{}, false
 	}
-	fileSize := info.Size()
+	fileSize := info.Size() + treeSize(claudeSidecar(path))
 	modified := info.ModTime()
 
 	var cwd, sessionID string
@@ -298,27 +298,36 @@ func claudeTypedByPerson(line []byte) bool {
 	return person
 }
 
-// Delete removes the session's .jsonl file.
-func (ClaudeCodeAgent) Delete(s Session) error { return deleteFiles(s) }
+// Delete removes the session's sidecar, then its .jsonl: the transcript is what lists the session,
+// so a failure part-way leaves it there to retry.
+func (a ClaudeCodeAgent) Delete(s Session) error {
+	if src := a.primaryFile(s); src != "" {
+		if err := os.RemoveAll(claudeSidecar(src)); err != nil {
+			return fmt.Errorf("failed to delete %s: %w", filepath.Base(claudeSidecar(src)), err)
+		}
+	}
+	return deleteFiles(s)
+}
 
 // Relocate re-homes a Claude session to newCwd: it writes the .jsonl into
 // newCwd's encoded project dir (which is how Claude locates it) AND rewrites the
 // cwd field on every line (which is how this tool groups it) so the two agree.
-// Copy uses a fresh uuid and keeps the original; move removes it.
+// The sidecar goes with it, and the paths into it that the transcript records.
+// Copy uses a fresh uuid and keeps the original; move removes it, last.
 // RelocateRefusal: a Claude session's cwd is its directory name and an in-file field, both ours to rewrite.
 func (ClaudeCodeAgent) RelocateRefusal(Session) error { return nil }
 
-func (a ClaudeCodeAgent) Relocate(s Session, newCwd string, asCopy bool) (string, error) {
+func (a ClaudeCodeAgent) Relocate(s Session, newCwd string, asCopy bool) (Relocated, error) {
 	if err := a.RelocateRefusal(s); err != nil {
-		return "", err
+		return Relocated{}, err
 	}
 	src := a.primaryFile(s)
 	if src == "" {
-		return "", errors.New("session has no file")
+		return Relocated{}, errors.New("session has no file")
 	}
 	enc := claudeEncodeCwd(newCwd)
 	if len(enc) > claudeMaxDirName {
-		return "", fmt.Errorf("%w: %s is too long for Claude's project-dir naming", ErrRelocateUnsupported, newCwd)
+		return Relocated{}, fmt.Errorf("%w: %s is too long for Claude's project-dir naming", ErrRelocateUnsupported, newCwd)
 	}
 	destDir := filepath.Join(claudeProjectsRoot(), enc)
 	id := s.ID
@@ -329,23 +338,57 @@ func (a ClaudeCodeAgent) Relocate(s Session, newCwd string, asCopy bool) (string
 	// The encoding is lossy, so another cwd can land on this very file: then the move is an
 	// in-place rewrite, and removing "the source" afterwards would delete the result.
 	inPlace := false
-	if info, err := os.Stat(dst); err == nil {
-		srcInfo, serr := os.Stat(src)
-		if serr != nil || !os.SameFile(info, srcInfo) {
-			return "", fmt.Errorf("%s already exists", dst)
+	if info, err := os.Lstat(dst); err == nil {
+		srcInfo, serr := os.Lstat(src)
+		from, ferr := os.Stat(filepath.Dir(src))
+		into, terr := os.Stat(destDir)
+		// The dirs too: a hard link elsewhere is the same file but not this path.
+		if serr != nil || ferr != nil || terr != nil || !os.SameFile(info, srcInfo) || !os.SameFile(from, into) {
+			return Relocated{}, fmt.Errorf("%s already exists", dst)
 		}
 		inPlace = true
 	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return "", err
+		return Relocated{}, err
 	}
-	if err := claudeRewriteCwd(src, dst, newCwd, id); err != nil {
-		return "", err
+	rewrite := func(from, to string) error { return claudeRewriteCwd(from, to, newCwd, id, nil) }
+	from, to := claudeSidecar(src), claudeSidecar(dst)
+	hasSidecar := !inPlace && isDir(from)
+	if hasSidecar {
+		if _, err := os.Lstat(to); err == nil {
+			return Relocated{}, fmt.Errorf("%s already exists", to)
+		}
+		paths := claudeSidecarPaths(from, to)
+		rewrite = func(from, to string) error { return claudeRewriteCwd(from, to, newCwd, id, paths) }
+		if err := claudeCopySidecar(from, to, rewrite); err != nil {
+			return Relocated{}, fmt.Errorf("copying %s: %w", from, err)
+		}
 	}
-	if !asCopy && !inPlace {
-		_ = os.Remove(src) // move: drop the original after writing the new file
+	undo := func() {
+		if hasSidecar {
+			_ = os.RemoveAll(to)
+		}
 	}
-	return id, nil
+	if err := rewrite(src, dst); err != nil {
+		undo()
+		return Relocated{}, err
+	}
+	done := Relocated{ID: id, Cwd: newCwd}
+	if asCopy || inPlace {
+		return done, nil
+	}
+	if err := os.Remove(src); err != nil {
+		_ = os.Remove(dst)
+		undo()
+		return Relocated{}, fmt.Errorf("nothing was moved, the original could not be removed: %w", err)
+	}
+	if hasSidecar {
+		if err := os.RemoveAll(from); err != nil {
+			return Relocated{}, fmt.Errorf("moved to %s, but the old %s could not be removed: %w", newCwd, from, err)
+		}
+	}
+	done.Note = claudeMemoryNote(s, src)
+	return done, nil
 }
 
 // Rename sets the session's title by rewriting its custom-title rows — the row
@@ -410,10 +453,10 @@ func (a ClaudeCodeAgent) Rename(s Session, title string) error {
 	})
 }
 
-// claudeRewriteCwd streams src to dst, setting each JSON line's cwd to newCwd.
-// Non-JSON lines are copied verbatim. dst may be src itself. Errors (and reading
+// claudeRewriteCwd streams src to dst, setting each JSON line's cwd to newCwd and
+// applying paths, if given, to the line. Non-JSON lines are otherwise verbatim. dst may be src itself. Errors (and reading
 // nothing) return an error so a move never deletes the source after a failed write.
-func claudeRewriteCwd(src, dst, newCwd, id string) error {
+func claudeRewriteCwd(src, dst, newCwd, id string, paths *strings.Replacer) error {
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(src); err == nil {
 		mode = info.Mode().Perm()
@@ -421,6 +464,9 @@ func claudeRewriteCwd(src, dst, newCwd, id string) error {
 	return replaceFile(dst, mode, func(w *bufio.Writer) error {
 		lines := 0
 		err := forEachLine(src, func(line string) bool {
+			if paths != nil {
+				line = paths.Replace(line)
+			}
 			var obj map[string]any
 			if json.Unmarshal([]byte(line), &obj) == nil {
 				// sessionId too: Claude files a session as <sessionId>.jsonl, and a copy is a new session.

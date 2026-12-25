@@ -62,15 +62,15 @@ func (f *fakeAgent) Rename(s agent.Session, title string) error {
 	return nil
 }
 
-func (f *fakeAgent) Relocate(s agent.Session, newCwd string, asCopy bool) (string, error) {
+func (f *fakeAgent) Relocate(s agent.Session, newCwd string, asCopy bool) (agent.Relocated, error) {
 	if f.relocErr != nil {
-		return "", f.relocErr
+		return agent.Relocated{}, f.relocErr
 	}
 	f.relocated = append(f.relocated, s.ID+"→"+newCwd)
 	if asCopy {
-		return s.ID + "-copy", nil
+		return agent.Relocated{ID: s.ID + "-copy", Cwd: newCwd}, nil
 	}
-	return s.ID, nil
+	return agent.Relocated{ID: s.ID, Cwd: newCwd}, nil
 }
 
 // uninstalledAgent must never be scanned.
@@ -432,15 +432,15 @@ func TestRelocateByID(t *testing.T) {
 		s := newTestStore(f)
 		s.EnrichGroup(s.Scan()[0])
 
-		got, resolved, err := s.RelocateByID("k1", "", "", dest, false)
+		moved, err := s.RelocateByID("k1", "", "", dest, false)
 		if err != nil {
 			t.Fatalf("relocate: %v", err)
 		}
-		if got != "k1" {
-			t.Errorf("id: got %q, want k1", got)
+		if moved.ID != "k1" {
+			t.Errorf("id: got %q, want k1", moved.ID)
 		}
-		if resolved != dest {
-			t.Errorf("resolved cwd: got %q, want %q", resolved, dest)
+		if moved.Cwd != dest {
+			t.Errorf("resolved cwd: got %q, want %q", moved.Cwd, dest)
 		}
 		if len(f.relocated) != 1 || f.relocated[0] != "k1→"+dest {
 			t.Errorf("agent Relocate calls: got %v", f.relocated)
@@ -454,12 +454,12 @@ func TestRelocateByID(t *testing.T) {
 	t.Run("copy gets a new id", func(t *testing.T) {
 		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1)}}
 		s := newTestStore(f)
-		got, _, err := s.RelocateByID("k1", "", "", t.TempDir(), true)
+		copied, err := s.RelocateByID("k1", "", "", t.TempDir(), true)
 		if err != nil {
 			t.Fatalf("relocate: %v", err)
 		}
-		if got != "k1-copy" {
-			t.Errorf("id: got %q, want k1-copy", got)
+		if copied.ID != "k1-copy" {
+			t.Errorf("id: got %q, want k1-copy", copied.ID)
 		}
 	})
 
@@ -467,7 +467,7 @@ func TestRelocateByID(t *testing.T) {
 		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1)}}
 		s := newTestStore(f)
 		for _, cwd := range []string{"", "   ", "\t"} {
-			if _, _, err := s.RelocateByID("k1", "", "", cwd, false); err == nil {
+			if _, err := s.RelocateByID("k1", "", "", cwd, false); err == nil {
 				t.Errorf("cwd %q: expected an error", cwd)
 			}
 		}
@@ -479,7 +479,7 @@ func TestRelocateByID(t *testing.T) {
 	t.Run("locked sessions are refused", func(t *testing.T) {
 		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1, locked())}}
 		s := newTestStore(f)
-		if _, _, err := s.RelocateByID("k1", "", "", t.TempDir(), false); err == nil {
+		if _, err := s.RelocateByID("k1", "", "", t.TempDir(), false); err == nil {
 			t.Error("expected an error relocating a locked session")
 		}
 		if len(f.relocated) != 0 {
@@ -494,14 +494,14 @@ func TestRelocateByID(t *testing.T) {
 			relocErr: agent.ErrRelocateUnsupported,
 		}
 		s := newTestStore(f)
-		if _, _, err := s.RelocateByID("h1", "", "", t.TempDir(), false); !errors.Is(err, agent.ErrRelocateUnsupported) {
+		if _, err := s.RelocateByID("h1", "", "", t.TempDir(), false); !errors.Is(err, agent.ErrRelocateUnsupported) {
 			t.Errorf("got %v, want ErrRelocateUnsupported", err)
 		}
 	})
 
 	t.Run("unknown id errors", func(t *testing.T) {
 		s := newTestStore(&fakeAgent{name: "Kiro"})
-		if _, _, err := s.RelocateByID("nope", "", "", t.TempDir(), false); err == nil {
+		if _, err := s.RelocateByID("nope", "", "", t.TempDir(), false); err == nil {
 			t.Error("expected an error for an unknown id")
 		}
 	})
@@ -548,7 +548,7 @@ func TestRelocateRejectsUnusableTargets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1)}}
 			s := newTestStore(f)
-			_, _, err := s.RelocateByID("k1", "", "", target, false)
+			_, err := s.RelocateByID("k1", "", "", target, false)
 			// "." resolves to the test's working directory, which does exist, so it
 			// is accepted — the point of the case is that it is not stored verbatim.
 			if name == "dot" {
@@ -582,13 +582,13 @@ func TestRelocateExpandsTilde(t *testing.T) {
 
 	f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1)}}
 	s := newTestStore(f)
-	_, resolved, err := s.RelocateByID("k1", "", "", "~/repos", false)
+	moved, err := s.RelocateByID("k1", "", "", "~/repos", false)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
 	want := filepath.Join(home, "repos")
-	if resolved != want {
-		t.Errorf("resolved cwd: got %q, want %q", resolved, want)
+	if moved.Cwd != want {
+		t.Errorf("resolved cwd: got %q, want %q", moved.Cwd, want)
 	}
 	if len(f.relocated) != 1 || f.relocated[0] != "k1→"+want {
 		t.Errorf("the agent got an unexpanded target: %v", f.relocated)
@@ -602,12 +602,12 @@ func TestRelocateNormalisesTheTarget(t *testing.T) {
 	f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1)}}
 	s := newTestStore(f)
 
-	_, resolved, err := s.RelocateByID("k1", "", "", dest+string(filepath.Separator)+"."+string(filepath.Separator), false)
+	moved, err := s.RelocateByID("k1", "", "", dest+string(filepath.Separator)+"."+string(filepath.Separator), false)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
-	if resolved != dest {
-		t.Errorf("resolved cwd: got %q, want %q", resolved, dest)
+	if moved.Cwd != dest {
+		t.Errorf("resolved cwd: got %q, want %q", moved.Cwd, dest)
 	}
 }
 
@@ -780,7 +780,7 @@ func TestAmbiguousIDIsRefusedRatherThanGuessed(t *testing.T) {
 
 	t.Run("relocate refuses", func(t *testing.T) {
 		f.relocated = nil
-		if _, _, err := s.RelocateByID("shared", "", "", dest, false); !errors.Is(err, ErrAmbiguousID) {
+		if _, err := s.RelocateByID("shared", "", "", dest, false); !errors.Is(err, ErrAmbiguousID) {
 			t.Errorf("got %v, want ErrAmbiguousID", err)
 		}
 		if len(f.relocated) != 0 {

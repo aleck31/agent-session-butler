@@ -271,8 +271,8 @@ func (e *renameError) Error() string { return "hermes rename failed: " + e.msg }
 
 // Relocate is unsupported for Hermes: a session's home is its profile/DB, not a
 // cwd, and moving rows across profile DBs isn't a meaningful operation here.
-func (a HermesAgent) Relocate(s Session, newCwd string, asCopy bool) (string, error) {
-	return "", a.RelocateRefusal(s)
+func (a HermesAgent) Relocate(s Session, newCwd string, asCopy bool) (Relocated, error) {
+	return Relocated{}, a.RelocateRefusal(s)
 }
 
 func (HermesAgent) RelocateRefusal(Session) error {

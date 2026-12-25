@@ -445,34 +445,34 @@ func errSharedID(id string, hits []agent.Session) error {
 }
 
 // RelocateByID moves (or copies, if asCopy) the session with the given id to
-// newCwd, delegating to the owning agent. Returns the resulting session id and
-// the normalised cwd it was actually filed under — the target is expanded and
-// validated, so what gets stored is not necessarily the string passed in.
+// newCwd, delegating to the owning agent. The outcome's Cwd is where it was actually
+// filed, not necessarily the string passed in: the target is expanded and validated.
 // Refuses locked sessions and targets that are not an existing directory.
-func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (newID, resolvedCwd string, err error) {
+func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent.Relocated, error) {
 	target, err := resolveTargetCwd(newCwd)
 	if err != nil {
-		return "", "", err
+		return agent.Relocated{}, err
 	}
 	_, sess, err := s.findSession(id, store, path)
 	if err != nil {
-		return "", "", err
+		return agent.Relocated{}, err
 	}
 	if sess.Locked {
-		return "", "", fmt.Errorf("session is in use by a running process")
+		return agent.Relocated{}, fmt.Errorf("session is in use by a running process")
 	}
 	a := s.agentNamed(sess.Agent)
 	if a == nil {
-		return "", "", fmt.Errorf("unknown agent %q", sess.Agent)
+		return agent.Relocated{}, fmt.Errorf("unknown agent %q", sess.Agent)
 	}
-	newID, err = a.Relocate(sess, target, asCopy)
+	r, err := a.Relocate(sess, target, asCopy)
 	if err != nil {
-		return "", "", err
+		return agent.Relocated{}, err
 	}
 	s.mu.Lock()
 	s.forgetLocked(sess.CacheKey) // moved/copied → old cache entry is stale
 	s.mu.Unlock()
-	return newID, target, nil
+	r.Cwd = target
+	return r, nil
 }
 
 // RenameByID sets a session's title in its owning agent's own metadata, so the

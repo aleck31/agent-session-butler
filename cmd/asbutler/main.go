@@ -430,6 +430,8 @@ type relocateResult struct {
 	NewCwd string `json:"newCwd"`
 	Copied bool   `json:"copied"`
 	Error  string `json:"error,omitempty"`
+	// Note says what a move left behind for the old directory's sake.
+	Note string `json:"note,omitempty"`
 }
 
 // cmdRelocate handles `mv`/`cp <id>... <new-cwd>`; asCopy picks copy vs move.
@@ -464,10 +466,10 @@ func cmdRelocate(args []string, asCopy bool) {
 	results := make([]relocateResult, 0, len(ids))
 	anyFail := false
 	for _, id := range ids {
-		newID, resolved, err := s.RelocateByID(id, storeName, pathSel, newCwd, asCopy)
+		moved, err := s.RelocateByID(id, storeName, pathSel, newCwd, asCopy)
 		// Report the cwd it was actually filed under, not the string passed in —
 		// the target is expanded and normalised on the way through.
-		res := relocateResult{ID: newID, NewCwd: resolved, Copied: asCopy}
+		res := relocateResult{ID: moved.ID, NewCwd: moved.Cwd, Copied: asCopy, Note: moved.Note}
 		if err != nil {
 			res.ID = id
 			res.NewCwd = newCwd
@@ -491,6 +493,9 @@ func cmdRelocate(args []string, asCopy bool) {
 				fmt.Printf("✓ %s %s → %s (new id %s)\n", verb, ids[i], r.NewCwd, r.ID)
 			default:
 				fmt.Printf("✓ %s %s → %s\n", verb, r.ID, r.NewCwd)
+			}
+			if r.Note != "" {
+				fmt.Printf("  note: %s\n", r.Note)
 			}
 		}
 	} else {

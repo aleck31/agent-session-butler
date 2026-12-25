@@ -222,9 +222,9 @@ func (a KiroAgent) Delete(s Session) error {
 
 // Relocate re-homes a Kiro session to newCwd. Move rewrites the .json's cwd in
 // place; copy duplicates the whole bundle under a fresh session id first.
-func (a KiroAgent) Relocate(s Session, newCwd string, asCopy bool) (string, error) {
+func (a KiroAgent) Relocate(s Session, newCwd string, asCopy bool) (Relocated, error) {
 	if err := a.RelocateRefusal(s); err != nil {
-		return "", err
+		return Relocated{}, err
 	}
 	if s.Store == kiroStoreV3 {
 		return a.relocateV3(s, newCwd, asCopy)
@@ -237,7 +237,7 @@ func (a KiroAgent) Relocate(s Session, newCwd string, asCopy bool) (string, erro
 			// {oldsid}.ext → {newsid}.ext, preserving each file's extension/suffix.
 			dst := filepath.Join(filepath.Dir(src), newSid+strings.TrimPrefix(filepath.Base(src), sid))
 			if err := copyPath(src, dst); err != nil {
-				return "", err
+				return Relocated{}, err
 			}
 			if filepath.Ext(src) == ".json" {
 				jsonPath = dst
@@ -246,9 +246,9 @@ func (a KiroAgent) Relocate(s Session, newCwd string, asCopy bool) (string, erro
 		sid = newSid
 	}
 	if err := kiroSetJSON(jsonPath, sid, newCwd); err != nil {
-		return "", err
+		return Relocated{}, err
 	}
-	return sid, nil
+	return Relocated{ID: sid, Cwd: newCwd}, nil
 }
 
 // RelocateRefusal: v1 keys a conversation by cwd inside Kiro's database, which is Kiro's to write.

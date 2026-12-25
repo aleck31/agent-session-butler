@@ -229,9 +229,9 @@ func TestKiroV3Move(t *testing.T) {
 	}
 	s, _ := (KiroAgent{}).parseV3(src)
 
-	id, err := (KiroAgent{}).Relocate(s, newCwd, false)
-	if err != nil || id != "sess_x" {
-		t.Fatalf("move = %q, %v", id, err)
+	r, err := (KiroAgent{}).Relocate(s, newCwd, false)
+	if err != nil || r.ID != "sess_x" {
+		t.Fatalf("move = %+v, %v", r, err)
 	}
 	real, _ := filepath.EvalSymlinks(newCwd)
 	dst := filepath.Join(home, ".kiro", "sessions", v3Hash(t, newCwd), "sess_x")
@@ -262,7 +262,8 @@ func TestKiroV3Copy(t *testing.T) {
 	writeFile(t, filepath.Join(src, ".lock"), `{"pid":1}`)
 	s, _ := (KiroAgent{}).parseV3(src)
 
-	id, err := (KiroAgent{}).Relocate(s, newCwd, true)
+	r, err := (KiroAgent{}).Relocate(s, newCwd, true)
+	id := r.ID
 	if err != nil || !strings.HasPrefix(id, "sess_") {
 		t.Fatalf("copy = %q, %v", id, err)
 	}

@@ -197,10 +197,11 @@ func TestKiroRelocateMoveRewritesCwdInPlace(t *testing.T) {
 		map[string]string{".jsonl": kiroEvent("Prompt") + "\n"})
 
 	s := KiroAgent{}.Scan()[0]
-	newID, err := KiroAgent{}.Relocate(s, "/home/u/repos/foo", false)
+	moved, err := KiroAgent{}.Relocate(s, "/home/u/repos/foo", false)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
+	newID := moved.ID
 	if newID != "sid1" {
 		t.Errorf("move must keep the id: got %q", newID)
 	}
@@ -229,10 +230,11 @@ func TestKiroRelocateCopyDuplicatesBundleUnderFreshID(t *testing.T) {
 		map[string]string{".jsonl": kiroEvent("Prompt") + "\n", ".history": "ls\n"})
 
 	s := KiroAgent{}.Scan()[0]
-	newID, err := KiroAgent{}.Relocate(s, "/home/u/repos/foo", true)
+	moved, err := KiroAgent{}.Relocate(s, "/home/u/repos/foo", true)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
+	newID := moved.ID
 	if newID == "sid1" || newID == "" {
 		t.Fatalf("copy must use a fresh id, got %q", newID)
 	}

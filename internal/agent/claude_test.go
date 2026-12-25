@@ -235,10 +235,11 @@ func TestClaudeRelocateMoveRewritesBothDirAndInFileCwd(t *testing.T) {
 		`{"type":"ai-title","aiTitle":"T","sessionId":"sid1"}`) // no cwd field
 
 	s := ClaudeCodeAgent{}.Scan()[0]
-	newID, err := ClaudeCodeAgent{}.Relocate(s, newCwd, false)
+	moved, err := ClaudeCodeAgent{}.Relocate(s, newCwd, false)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
+	newID := moved.ID
 	if newID != "sid1" {
 		t.Errorf("move must keep the id: got %q, want %q", newID, "sid1")
 	}
@@ -291,10 +292,11 @@ func TestClaudeRelocateCopyKeepsOriginalAndUsesFreshID(t *testing.T) {
 	src := writeClaudeSession(t, claudeEncodeCwd(oldCwd), "sid1", userLine("sid1", oldCwd, "q"))
 
 	s := ClaudeCodeAgent{}.Scan()[0]
-	newID, err := ClaudeCodeAgent{}.Relocate(s, newCwd, true)
+	moved, err := ClaudeCodeAgent{}.Relocate(s, newCwd, true)
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
+	newID := moved.ID
 	if newID == "sid1" || newID == "" {
 		t.Errorf("copy must use a fresh id, got %q", newID)
 	}
@@ -330,7 +332,7 @@ func TestClaudeRewriteCwdRefusesEmptySource(t *testing.T) {
 	}
 	dst := filepath.Join(dir, "out.jsonl")
 
-	if err := claudeRewriteCwd(src, dst, "/new", "sid"); err == nil {
+	if err := claudeRewriteCwd(src, dst, "/new", "sid", nil); err == nil {
 		t.Fatal("expected an error for a source with no lines")
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {

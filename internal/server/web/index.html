@@ -619,7 +619,7 @@ function butler() {
     // The cwd on show: within one store an id can name a different conversation
     // under another directory, and the UI always knows which one it is looking at.
     selPath() { return this.selected?.cwd || ''; },
-    toast: '',        // transient error text, for actions with no dialog of their own
+    toast: '',        // error or note, for actions with no dialog to show it in
     sort: { key: 'modifiedAt', dir: 'desc' },
     pending: null, deleting: false, delError: '',
     reloc: null, relocating: false, relocError: '',
@@ -995,10 +995,9 @@ function butler() {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ newCwd: cwd, copy: asCopy, store, path: this.selPath() }),
           });
-          if (!r.ok) {
-            const b = await r.json().catch(() => ({}));
-            failed.push(`${this.shortId(id)}: ${b.error || r.status}`);
-          }
+          const b = await r.json().catch(() => ({}));
+          if (!r.ok) failed.push(`${this.shortId(id)}: ${b.error || r.status}`);
+          else if (b.note) this.toast = b.note;
         } catch (_) { failed.push(`${this.shortId(id)}: network error`); }
       }
       this.relocating = false;

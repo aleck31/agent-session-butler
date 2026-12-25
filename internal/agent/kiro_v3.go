@@ -242,7 +242,7 @@ func (KiroAgent) renameV3(s Session, title string) error {
 
 // relocateV3 re-files the session where Kiro would have filed it had it started in newCwd: under the
 // hash of the physical path, which is what Kiro's getcwd sees, and with that path recorded.
-func (KiroAgent) relocateV3(s Session, newCwd string, asCopy bool) (string, error) {
+func (KiroAgent) relocateV3(s Session, newCwd string, asCopy bool) (Relocated, error) {
 	if real, err := filepath.EvalSymlinks(newCwd); err == nil {
 		newCwd = real
 	}
@@ -256,32 +256,32 @@ func (KiroAgent) relocateV3(s Session, newCwd string, asCopy bool) (string, erro
 	dst := filepath.Join(parent, id)
 	if dst != src {
 		if _, err := os.Stat(dst); err == nil {
-			return "", fmt.Errorf("%s already exists", dst)
+			return Relocated{}, fmt.Errorf("%s already exists", dst)
 		}
 		if err := os.MkdirAll(parent, 0o700); err != nil {
-			return "", err
+			return Relocated{}, err
 		}
 	}
 	switch {
 	case asCopy:
 		if err := copyPath(src, dst); err != nil {
-			return "", err
+			return Relocated{}, err
 		}
 		_ = os.Remove(filepath.Join(dst, ".lock")) // the copy is held by nobody
 	case dst != src:
 		if err := os.Rename(src, dst); err != nil {
-			return "", err
+			return Relocated{}, err
 		}
 	}
 	if err := kiroV3SetPaths(filepath.Join(dst, "session.json"), id, newCwd); err != nil {
-		return "", err
+		return Relocated{}, err
 	}
 	for _, dir := range []string{filepath.Dir(src), parent} {
 		if err := kiroDropIndex(dir); err != nil {
-			return id, fmt.Errorf("session moved, but Kiro's index could not be refreshed: %w", err)
+			return Relocated{}, fmt.Errorf("session moved, but Kiro's index could not be refreshed: %w", err)
 		}
 	}
-	return id, nil
+	return Relocated{ID: id, Cwd: newCwd}, nil
 }
 
 // kiroV3SetPaths records id and cwd; rootPaths, present on some sessions, mirrors workspacePaths.

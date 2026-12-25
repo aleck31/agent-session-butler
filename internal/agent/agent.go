@@ -33,7 +33,8 @@ type Session struct {
 	// CacheKey uniquely identifies this session for the store's enrichment cache.
 	// For file agents it's the primary file path; for Hermes it's db-path#id.
 	CacheKey string `json:"-"`
-	// FilePaths is every file to remove when deleting (file-backed agents only).
+	// FilePaths is every file to remove when deleting (file-backed agents only). Claude's sidecar
+	// directory is derived from the one path here instead (claudeSidecar).
 	FilePaths []string `json:"-"`
 	// Extra carries agent-specific data the agent needs to act on this session
 	// later (e.g. Hermes stores its profile's HERMES_HOME for the delete CLI).
@@ -95,9 +96,9 @@ type Agent interface {
 	// locked session is the store's job, not the agent's.
 	Delete(s Session) error
 	// Relocate re-homes the session to newCwd. When asCopy is false (move) the session's cwd association changes in place;
-	// when true (copy) the original is kept and a fresh copy is created under a new id. Returns the resulting session's id.
+	// when true (copy) the original is kept and a fresh copy is created under a new id.
 	// Agents that can't relocate (Hermes, Codex) return ErrRelocateUnsupported.
-	Relocate(s Session, newCwd string, asCopy bool) (newID string, err error)
+	Relocate(s Session, newCwd string, asCopy bool) (Relocated, error)
 	// Rename sets the session's title in the agent's own metadata, so the new
 	// title is what that agent shows too. Each backend stores a title somewhere
 	// different and every one of them has an owner-blessed way to change it, so
@@ -113,6 +114,13 @@ var ErrRelocateUnsupported = errors.New("this agent does not support moving/copy
 // which sessions a move or copy would refuse. nil means it would go ahead; locks are separate.
 type RelocateChecker interface {
 	RelocateRefusal(s Session) error
+}
+
+// Relocated is the outcome of a move or copy.
+type Relocated struct {
+	ID   string // the resulting session's id, new for a copy
+	Cwd  string // where it was filed
+	Note string // what a move left behind because it belongs to the directory, "" for nothing
 }
 
 // ErrRenameUnsupported is returned by agents that don't support renaming.
