@@ -400,10 +400,10 @@
         <div style="display:flex;flex-direction:column;min-height:0;flex:1">
           <div class="detail-head">
             <div class="dh-title sans">
-              <span x-text="selected.displayName || selected.cwd"></span>
-              <span class="badge" x-show="selected.orphan">missing</span>
+              <span x-text="selected?.displayName || selected?.cwd"></span>
+              <span class="badge" x-show="selected?.orphan">missing</span>
             </div>
-            <div class="dh-sub" x-text="`${selected.cwd} · ${selected.sessionCount} sessions · ${selected.totalSizeHuman}`"></div>
+            <div class="dh-sub" x-text="selected && `${selected.cwd} · ${selected.sessionCount} sessions · ${selected.totalSizeHuman}`"></div>
             <div class="dh-actions">
               <button class="btn" @click="toggleSelectAll()" x-text="allSelected() ? 'Deselect all' : 'Select all'"></button>
               <button class="btn" x-show="relocatableSelected().length > 0" @click="askRelocateSelected()"
@@ -756,7 +756,7 @@ function butler() {
       if (!s) return [];
       const palette = ['#4C9A8E', '#6FB3C4', '#8A7FB5', '#B5A15E']; // teal → cool → warm, stable by agent order
       const usage = (s.agentUsage || []).filter(a => this.activeAgents.has(a.agent));
-      const orphan = s.orphanSize > 0 ? s.orphanSize : 0;
+      const orphan = (s.groups || []).filter(g => g.orphan).reduce((n, g) => n + this.activeBytesInGroup(g), 0);
       const total = usage.reduce((t, a) => t + a.liveSize, 0) + orphan;
       if (!total) return [];
       // Colour by the agent's index in the full list so a hidden agent doesn't
