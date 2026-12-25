@@ -12,6 +12,9 @@ func (ClaudeCodeAgent) ResumeArgv(s Session, _ bool) []string {
 }
 
 func (CodexAgent) ResumeArgv(s Session, _ bool) []string {
+	if s.Extra["guardian"] != "" {
+		return nil
+	}
 	return []string{"codex", "resume", s.ID}
 }
 

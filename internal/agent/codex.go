@@ -108,7 +108,7 @@ func (a CodexAgent) Scan() []Session {
 	// itself (guardian reviews, spawned children). They carry a real cwd, occupy
 	// real bytes, and nothing ever reclaims them — Codex has no retention policy,
 	// so hiding them would hide the very garbage this tool exists to surface.
-	rows, err := conn.Query(`SELECT id, rollout_path, cwd, title, name,
+	rows, err := conn.Query(`SELECT id, rollout_path, cwd, title, name, source,
 		created_at_ms, updated_at_ms FROM threads`)
 	if err != nil {
 		return nil
@@ -119,9 +119,9 @@ func (a CodexAgent) Scan() []Session {
 	var out []Session
 	for rows.Next() {
 		var id string
-		var rollout, cwd, title, name sql.NullString
+		var rollout, cwd, title, name, source sql.NullString
 		var createdMs, updatedMs sql.NullInt64
-		if rows.Scan(&id, &rollout, &cwd, &title, &name, &createdMs, &updatedMs) != nil {
+		if rows.Scan(&id, &rollout, &cwd, &title, &name, &source, &createdMs, &updatedMs) != nil {
 			continue
 		}
 
@@ -169,9 +169,24 @@ func (a CodexAgent) Scan() []Session {
 			Locked:    flockHeld(filepath.Join(lockDir, id+".lock")),
 			CacheKey:  dbPath + "#" + id,
 			FilePaths: paths,
+			Extra:     codexExtra(source.String),
 		})
 	}
 	return out
+}
+
+// codexExtra marks a Guardian review, the one kind of thread `codex resume` refuses. It goes by
+// source, as Codex does; thread_source is "subagent" on some of them.
+func codexExtra(source string) map[string]string {
+	var src struct {
+		Subagent struct {
+			Other string `json:"other"`
+		} `json:"subagent"`
+	}
+	if json.Unmarshal([]byte(source), &src) != nil || src.Subagent.Other != "guardian" {
+		return nil
+	}
+	return map[string]string{"guardian": "1"}
 }
 
 // codexModels maps each thread to its model, which the index keeps at the last turn's. Queried
@@ -193,7 +208,7 @@ func codexModels(conn *sql.DB) map[string]string {
 }
 
 // codexSpawned counts the threads each thread spawned, nil if this Codex does not record it.
-// Guardian reviews name no parent, so they are in nobody's count.
+// Guardian reviews are not in this table, so they are in nobody's count.
 func codexSpawned(conn *sql.DB) map[string]int {
 	rows, err := conn.Query(`SELECT parent_thread_id, count(*) FROM thread_spawn_edges GROUP BY parent_thread_id`)
 	if err != nil {

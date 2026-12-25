@@ -29,3 +29,21 @@ func TestHermesIsNotAResumer(t *testing.T) {
 		t.Error("HermesAgent implements Resumer; a non-default profile's resume is unverified")
 	}
 }
+
+// Codex refuses to resume a Guardian review, whichever thread_source it carries; a spawned
+// subagent it does resume.
+func TestCodexGuardianReviewHasNoResume(t *testing.T) {
+	home := codexSandbox(t)
+	guardian := `{"subagent":{"other":"guardian"}}`
+	newCodexDB(t, home, 5, []codexRow{
+		{id: "g1", cwd: "/x", title: "Guardian review", source: guardian, tsource: "guardian_review", updatedMs: 4},
+		{id: "g2", cwd: "/x", title: "Guardian review", source: guardian, tsource: "subagent", updatedMs: 3},
+		{id: "spawned", cwd: "/x", title: "t", source: `{"subagent":{"thread_spawn":{"parent_thread_id":"cli"}}}`, tsource: "subagent", updatedMs: 2},
+		{id: "cli", cwd: "/x", title: "t", source: "cli", tsource: "user", updatedMs: 1},
+	})
+	for _, s := range (CodexAgent{}).Scan() {
+		if got, want := (CodexAgent{}).ResumeArgv(s, false) != nil, s.ID[0] != 'g'; got != want {
+			t.Errorf("%s: has resume = %v, want %v", s.ID, got, want)
+		}
+	}
+}
