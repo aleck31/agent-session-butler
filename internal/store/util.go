@@ -23,12 +23,12 @@ func lastPathComponent(p string) string {
 // need a canonical form for comparison do that themselves, while a path being
 // stored should keep the shape the user meant.
 func ExpandPath(p string) (string, error) {
-	if p == "~" || strings.HasPrefix(p, "~/") {
+	if p == "~" || strings.HasPrefix(p, "~/") || runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		p = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(p, "~"), "/"))
+		p = filepath.Join(home, p[1:])
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -79,7 +79,9 @@ func HumanSize(n int64) string {
 }
 
 // SamePath reports whether a group's cwd is the directory the user asked for.
-// The comparison is literal — only case-folded where the filesystem is. Symlinks
+// The comparison is literal, except that a difference in case alone is ignored when
+// both spellings reach one directory — whether they do depends on the volume, not
+// the OS, and this selects what a delete acts on. Symlinks
 // are deliberately *not* resolved: two spellings of one directory are two session
 // lists, because that is how the agents key them. Resolving both sides merged them,
 // so a query for either spelling returned the union of both.
@@ -88,8 +90,10 @@ func SamePath(groupCwd, want string) bool {
 }
 
 func pathEqual(a, b string) bool {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
+	if a == b || !strings.EqualFold(a, b) {
+		return a == b
 	}
-	return a == b
+	ai, aerr := os.Lstat(a) // not Stat: a link and its target are two directories here
+	bi, berr := os.Lstat(b)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }

@@ -3,7 +3,6 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -187,13 +186,20 @@ func TestSamePathRejectsUnknownPlaceholder(t *testing.T) {
 	}
 }
 
-// Case-insensitive comparison only where the filesystem is: macOS and Windows.
-func TestPathEqualCaseSensitivityFollowsPlatform(t *testing.T) {
-	a, b := "/Home/User/Proj", "/home/user/proj"
-	got := pathEqual(a, b)
-	want := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
-	if got != want {
-		t.Errorf("pathEqual(%q, %q) = %v on %s, want %v", a, b, got, runtime.GOOS, want)
+// A case difference is ignored only when both spellings reach one directory: macOS and Windows
+// have case-sensitive volumes too, where they are two projects.
+func TestPathEqualIgnoresCaseOnlyForOneDirectory(t *testing.T) {
+	root := t.TempDir()
+	upper, lower := filepath.Join(root, "Proj"), filepath.Join(root, "proj")
+	if err := os.Mkdir(upper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oneDir := os.Mkdir(lower, 0o755) != nil // the name is taken: this volume ignores case
+	if got := pathEqual(upper, lower); got != oneDir {
+		t.Errorf("pathEqual = %v, want %v", got, oneDir)
+	}
+	if pathEqual("/gone/Proj", "/gone/proj") {
+		t.Error("two missing directories that differ in case were taken for one")
 	}
 	if !pathEqual("/same/path", "/same/path") {
 		t.Error("pathEqual on identical paths = false")
