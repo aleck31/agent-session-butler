@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -279,6 +280,44 @@ func TestKiroV3Copy(t *testing.T) {
 	}
 }
 
+// A move or copy that fails part-way leaves the original where it was and nothing else.
+func TestKiroFailedRelocateChangesNothing(t *testing.T) {
+	tree := func(root string) (files []string) {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, _ error) error {
+			if !d.IsDir() {
+				files = append(files, p)
+			}
+			return nil
+		})
+		return files
+	}
+	for _, asCopy := range []bool{false, true} {
+		home := v3Sandbox(t)
+		src := writeV3(t, home, "oldhash", "sess_x", "/old", "t", v3Rows...)
+		s, _ := (KiroAgent{}).parseV3(src)
+		writeFile(t, filepath.Join(src, "session.json"), "{") // the metadata write is what fails
+		before := tree(home)
+		if _, err := (KiroAgent{}).Relocate(s, t.TempDir(), asCopy); err == nil {
+			t.Fatal("v3: expected an error")
+		}
+		if after := tree(home); !slices.Equal(before, after) {
+			t.Errorf("v3 copy=%v: files went from %v to %v", asCopy, before, after)
+		}
+	}
+
+	home := sandboxHome(t)
+	writeKiroBundle(t, "sid1", map[string]any{"cwd": "/old", "title": "t"}, map[string]string{".jsonl": "{}\n"})
+	s := KiroAgent{}.Scan()[0]
+	s.FilePaths = append(s.FilePaths, filepath.Join(kiroSessionsDir(), "sid1.gone"))
+	before := tree(home)
+	if _, err := (KiroAgent{}).Relocate(s, "/new", true); err == nil {
+		t.Fatal("v2: expected an error")
+	}
+	if after := tree(home); !slices.Equal(before, after) {
+		t.Errorf("v2: files went from %v to %v", before, after)
+	}
+}
+
 // Kiro hashes the physical cwd, so a target reached through a symlink is filed under its target.
 func TestKiroV3MoveThroughASymlink(t *testing.T) {
 	home := v3Sandbox(t)
@@ -288,8 +327,12 @@ func TestKiroV3MoveThroughASymlink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 	s, _ := (KiroAgent{}).parseV3(writeV3(t, home, "oldhash", "sess_x", "/old", "t"))
-	if _, err := (KiroAgent{}).Relocate(s, link, false); err != nil {
+	r, err := (KiroAgent{}).Relocate(s, link, false)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want, _ := filepath.EvalSymlinks(real); r.Cwd != want {
+		t.Errorf("reported cwd %q, want the one it was filed under, %q", r.Cwd, want)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".kiro", "sessions", v3Hash(t, real), "sess_x")); err != nil {
 		t.Errorf("not filed under the physical path's hash: %v", err)

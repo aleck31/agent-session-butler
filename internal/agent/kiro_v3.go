@@ -231,7 +231,8 @@ func (KiroAgent) deleteV3(s Session) error {
 // and does not notice a changed file, but rebuilds the index when it is missing.
 func (KiroAgent) renameV3(s Session, title string) error {
 	dir := s.Extra["dir"]
-	if err := kiroPatchJSON(filepath.Join(dir, "session.json"), map[string]any{"title": title}); err != nil {
+	meta := filepath.Join(dir, "session.json")
+	if err := kiroPatchJSON(meta, meta, map[string]any{"title": title}); err != nil {
 		return err
 	}
 	if err := kiroDropIndex(filepath.Dir(dir)); err != nil {
@@ -262,19 +263,25 @@ func (KiroAgent) relocateV3(s Session, newCwd string, asCopy bool) (Relocated, e
 			return Relocated{}, err
 		}
 	}
-	switch {
-	case asCopy:
-		if err := copyPath(src, dst); err != nil {
+	if asCopy {
+		if err := kiroV3Copy(src, dst, id, newCwd); err != nil {
 			return Relocated{}, err
 		}
-		_ = os.Remove(filepath.Join(dst, ".lock")) // the copy is held by nobody
-	case dst != src:
-		if err := os.Rename(src, dst); err != nil {
+	} else {
+		if dst != src {
+			if err := os.Rename(src, dst); err != nil {
+				return Relocated{}, err
+			}
+		}
+		if err := kiroV3SetPaths(filepath.Join(dst, "session.json"), id, newCwd); err != nil {
+			if dst != src {
+				// Under the new hash with the old path recorded, Kiro would find it from neither.
+				if back := os.Rename(dst, src); back != nil {
+					return Relocated{}, fmt.Errorf("%w; it could not be moved back from %s: %w", err, dst, back)
+				}
+			}
 			return Relocated{}, err
 		}
-	}
-	if err := kiroV3SetPaths(filepath.Join(dst, "session.json"), id, newCwd); err != nil {
-		return Relocated{}, err
 	}
 	for _, dir := range []string{filepath.Dir(src), parent} {
 		if err := kiroDropIndex(dir); err != nil {
@@ -282,6 +289,24 @@ func (KiroAgent) relocateV3(s Session, newCwd string, asCopy bool) (Relocated, e
 		}
 	}
 	return Relocated{ID: id, Cwd: newCwd}, nil
+}
+
+// kiroV3Copy copies the session directory src to dst as the session id in cwd. dst appears only
+// once complete.
+func kiroV3Copy(src, dst, id, cwd string) error {
+	tmp, err := os.MkdirTemp(filepath.Dir(dst), "."+id+".asbutler-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp) // nothing left to remove once the rename has consumed it
+	if err := copyPath(src, tmp); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(tmp, ".lock")) // the copy is held by nobody
+	if err := kiroV3SetPaths(filepath.Join(tmp, "session.json"), id, cwd); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 // kiroV3SetPaths records id and cwd; rootPaths, present on some sessions, mirrors workspacePaths.
@@ -298,7 +323,7 @@ func kiroV3SetPaths(path, id, cwd string) error {
 	if _, ok := m["rootPaths"]; ok {
 		fields["rootPaths"] = []string{cwd}
 	}
-	return kiroPatchJSON(path, fields)
+	return kiroPatchJSON(path, path, fields)
 }
 
 func kiroDropIndex(hashDir string) error {

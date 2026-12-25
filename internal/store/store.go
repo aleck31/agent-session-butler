@@ -471,7 +471,6 @@ func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent
 	s.mu.Lock()
 	s.forgetLocked(sess.CacheKey) // moved/copied → old cache entry is stale
 	s.mu.Unlock()
-	r.Cwd = target
 	return r, nil
 }
 

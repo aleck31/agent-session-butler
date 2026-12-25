@@ -229,26 +229,37 @@ func (a KiroAgent) Relocate(s Session, newCwd string, asCopy bool) (Relocated, e
 	if s.Store == kiroStoreV3 {
 		return a.relocateV3(s, newCwd, asCopy)
 	}
-	jsonPath := s.CacheKey // Kiro's CacheKey is the .json path
-	sid := s.ID
-	if asCopy {
-		newSid := uuid.NewString()
-		for _, src := range s.FilePaths {
-			// {oldsid}.ext → {newsid}.ext, preserving each file's extension/suffix.
-			dst := filepath.Join(filepath.Dir(src), newSid+strings.TrimPrefix(filepath.Base(src), sid))
-			if err := copyPath(src, dst); err != nil {
-				return Relocated{}, err
+	src := s.CacheKey // Kiro's CacheKey is the .json path
+	if !asCopy {
+		if err := kiroSetJSON(src, src, s.ID, newCwd); err != nil {
+			return Relocated{}, err
+		}
+		return Relocated{ID: s.ID, Cwd: newCwd}, nil
+	}
+	id := uuid.NewString()
+	// {oldsid}.ext → {newsid}.ext, preserving each file's extension/suffix.
+	target := func(p string) string {
+		return filepath.Join(filepath.Dir(p), id+strings.TrimPrefix(filepath.Base(p), s.ID))
+	}
+	// The .json is what lists a session, so it is written last, already naming the new one.
+	err := func() error {
+		for _, p := range s.FilePaths {
+			if p == src {
+				continue
 			}
-			if filepath.Ext(src) == ".json" {
-				jsonPath = dst
+			if err := copyPath(p, target(p)); err != nil {
+				return err
 			}
 		}
-		sid = newSid
-	}
-	if err := kiroSetJSON(jsonPath, sid, newCwd); err != nil {
+		return kiroSetJSON(src, target(src), id, newCwd)
+	}()
+	if err != nil {
+		for _, p := range s.FilePaths {
+			_ = os.RemoveAll(target(p))
+		}
 		return Relocated{}, err
 	}
-	return Relocated{ID: sid, Cwd: newCwd}, nil
+	return Relocated{ID: id, Cwd: newCwd}, nil
 }
 
 // RelocateRefusal: v1 keys a conversation by cwd inside Kiro's database, which is Kiro's to write.
@@ -259,10 +270,10 @@ func (KiroAgent) RelocateRefusal(s Session) error {
 	return nil
 }
 
-// kiroSetJSON rewrites the session's .json with the given session_id and cwd,
-// preserving all other fields.
-func kiroSetJSON(jsonPath, sid, cwd string) error {
-	return kiroPatchJSON(jsonPath, map[string]any{"session_id": sid, "cwd": cwd})
+// kiroSetJSON writes the session's .json to dst (which may be src) with the given
+// session_id and cwd, preserving all other fields.
+func kiroSetJSON(src, dst, sid, cwd string) error {
+	return kiroPatchJSON(src, dst, map[string]any{"session_id": sid, "cwd": cwd})
 }
 
 // Rename writes the new title into the session's .json, which is where Kiro
@@ -277,14 +288,14 @@ func (a KiroAgent) Rename(s Session, title string) error {
 	if s.Store == kiroStoreV3 {
 		return a.renameV3(s, title)
 	}
-	return kiroPatchJSON(s.CacheKey, map[string]any{"title": title}) // CacheKey is the .json path
+	return kiroPatchJSON(s.CacheKey, s.CacheKey, map[string]any{"title": title}) // CacheKey is the .json path
 }
 
-// kiroPatchJSON sets the given fields in the session's .json, leaving every
-// other field as it was. Reads the whole file rather than streaming: unlike
+// kiroPatchJSON writes src to dst, which may be the same file, with the given fields
+// set and every other field as it was. Reads the whole file rather than streaming: unlike
 // Scan this has to write it all back anyway.
-func kiroPatchJSON(jsonPath string, fields map[string]any) error {
-	data, err := os.ReadFile(jsonPath)
+func kiroPatchJSON(src, dst string, fields map[string]any) error {
+	data, err := os.ReadFile(src)
 	if err != nil {
 		return err
 	}
@@ -300,7 +311,7 @@ func kiroPatchJSON(jsonPath string, fields map[string]any) error {
 		return err
 	}
 	// Never in place: the .json carries the whole conversation, so a short write loses it.
-	return replaceFile(jsonPath, 0o644, func(w *bufio.Writer) error {
+	return replaceFile(dst, 0o644, func(w *bufio.Writer) error {
 		_, err := w.Write(out)
 		return err
 	})

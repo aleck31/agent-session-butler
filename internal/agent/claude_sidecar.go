@@ -3,7 +3,6 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -119,24 +118,6 @@ func claudeCopySidecar(src, dst string, rewrite func(src, dst string) error) err
 		return err
 	}
 	return os.Rename(tmp, dst)
-}
-
-// copyFile streams src to a new file dst.
-func copyFile(src, dst string, mode fs.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }
 
 // claudeMemoryNote says when moving s took the last session out of a project dir that still holds Claude's

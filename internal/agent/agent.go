@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,11 +148,25 @@ func copyPath(src, dst string) error {
 	if info.IsDir() {
 		return copyTree(src, dst, info)
 	}
-	data, err := os.ReadFile(src)
+	return copyFile(src, dst, info.Mode().Perm())
+}
+
+// copyFile streams src to a new file dst.
+func copyFile(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, data, info.Mode().Perm())
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func copyTree(src, dst string, info os.FileInfo) error {
