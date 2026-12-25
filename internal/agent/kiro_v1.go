@@ -174,11 +174,12 @@ func kiroV1History(blob map[string]json.RawMessage) []kiroV1Entry {
 func (a KiroAgent) enrichV1(s Session) Session {
 	raw, err := kiroV1Raw(s)
 	var t tally
-	title := ""
+	title, model := "", ""
 	if err == nil {
-		t, title = kiroV1Count(raw)
+		t, title, model = kiroV1Count(raw)
 	}
 	s = t.apply(s)
+	s.Model = model
 	if ct := clampTitle(title); ct != "" {
 		s.Title = ct
 	}
@@ -204,10 +205,10 @@ func kiroV1Raw(s Session) ([]byte, error) {
 
 // kiroV1Count walks history without decoding it: a v1 blob is one document running to tens of MB,
 // almost all of it tool output, and only the first prompt's text is ever needed.
-func kiroV1Count(raw []byte) (t tally, title string) {
+func kiroV1Count(raw []byte) (t tally, title, model string) {
 	h, ok := fieldStart(raw, "history")
 	if !ok {
-		return t, ""
+		return t, "", ""
 	}
 	forEachElement(raw[h:], func(e []byte) bool {
 		if u, ok := fieldStart(e, "user"); ok {
@@ -224,9 +225,14 @@ func kiroV1Count(raw []byte) (t tally, title string) {
 			t.agent++
 			forEachPart(e[a:], func([]byte) { t.tools++ }, "ToolUse", "tool_uses")
 		}
+		if r, ok := fieldStart(e, "request_metadata"); ok {
+			if v, _ := topLevelString(e[r:], "model_id"); v != "" {
+				model = v
+			}
+		}
 		return true
 	})
-	return t, title
+	return t, title, model
 }
 
 // kiroV1PromptText decodes one Prompt value, which is small, to read its text.

@@ -124,6 +124,7 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 		return Session{}, false
 	}
 	fileSize := info.Size() + treeSize(claudeSidecar(path))
+	subagents := claudeSubagents(path)
 	modified := info.ModTime()
 
 	var cwd, sessionID string
@@ -184,6 +185,7 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 		Locked:       false, // set by Scan from the live-session records
 		CacheKey:     path,
 		FilePaths:    []string{path},
+		Subagents:    &subagents,
 	}, true
 }
 
@@ -206,7 +208,7 @@ func (ClaudeCodeAgent) primaryFile(s Session) string {
 func (a ClaudeCodeAgent) Enrich(s Session) Session {
 	t := tally{thinking: new(int)}
 	replies := map[string]bool{} // Claude writes one line per content block, all sharing the reply's id
-	var customTitle, aiTitle, firstUserText string
+	var customTitle, aiTitle, firstUserText, model string
 	forEachLineBytes(a.primaryFile(s), func(line []byte) bool {
 		if !completeLine(line) {
 			return true
@@ -238,6 +240,10 @@ func (a ClaudeCodeAgent) Enrich(s Session) Session {
 			m, ok := fieldStart(line, "message")
 			if !ok {
 				return true
+			}
+			// "<synthetic>" marks a row Claude Code wrote itself, such as an API error.
+			if v, _ := topLevelString(line[m:], "model"); v != "" && v != "<synthetic>" {
+				model = v
 			}
 			if id, _ := topLevelString(line[m:], "id"); id == "" || !replies[id] {
 				replies[id] = id != ""
@@ -275,6 +281,7 @@ func (a ClaudeCodeAgent) Enrich(s Session) Session {
 
 	s = t.apply(s)
 	s.Title = resolved
+	s.Model = model
 	return s
 }
 

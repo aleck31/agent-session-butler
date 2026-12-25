@@ -40,6 +40,12 @@ type Session struct {
 	// Breakdown splits messageCount by kind and adds tool calls and thinking; parts a store
 	// does not record are absent. Null until enriched, like messageCount.
 	Breakdown *agent.Breakdown `json:"breakdown,omitempty"`
+	// Model wrote the last reply, in the agent's own naming. Absent when not recorded, or not
+	// enriched yet.
+	Model string `json:"model,omitempty"`
+	// Subagents is how many subagent sessions this one started: 0 for none, absent when the agent
+	// does not record it.
+	Subagents *int `json:"subagents,omitempty"`
 }
 
 // AgentUsage is one segment of the disk-usage bar: an agent's live (non-orphan)
@@ -107,6 +113,8 @@ func sessionsOf(g store.Group) []Session {
 			Locked:          s.Locked,
 			Resume:          s.Resume,
 			Breakdown:       s.Breakdown,
+			Model:           s.Model,
+			Subagents:       s.Subagents,
 			Relocatable:     s.RelocateBlocked == "",
 			RelocateBlocked: s.RelocateBlocked,
 		})

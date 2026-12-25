@@ -69,7 +69,7 @@ func TestKiroV1Breakdown(t *testing.T) {
 	blob := `{"history":[` +
 		`{"user":{"content":{"Prompt":{"prompt":"go"}}},"assistant":{"ToolUse":{"content":"","tool_uses":[{"id":"a"},{"id":"b"}]}}},` +
 		`{"user":{"content":{"ToolUseResults":{}}},"assistant":{"Response":{"content":"done"}}}]}`
-	got, _ := kiroV1Count([]byte(blob))
+	got, _, _ := kiroV1Count([]byte(blob))
 	checkBreakdown(t, got.apply(Session{}), want{user: 1, agent: 2, tools: 2, thinking: -1})
 }
 

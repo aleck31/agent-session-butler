@@ -102,6 +102,8 @@ func (a CodexAgent) Scan() []Session {
 	}
 	defer conn.Close()
 
+	models, spawned := codexModels(conn), codexSpawned(conn)
+
 	// Every session is in scope, including the subagent threads Codex spawns for
 	// itself (guardian reviews, spawned children). They carry a real cwd, occupy
 	// real bytes, and nothing ever reclaims them — Codex has no retention policy,
@@ -144,11 +146,19 @@ func (a CodexAgent) Scan() []Session {
 			}
 		}
 
+		var subagents *int
+		if spawned != nil {
+			n := spawned[id]
+			subagents = &n
+		}
+
 		out = append(out, Session{
-			ID:    id,
-			Agent: a.Name(),
-			Cwd:   c,
-			Title: codexTitle(name.String, title.String, id),
+			ID:        id,
+			Agent:     a.Name(),
+			Cwd:       c,
+			Model:     models[id],
+			Subagents: subagents,
+			Title:     codexTitle(name.String, title.String, id),
 			// Counting conversation turns means streaming the rollout file, so it
 			// stays lazy; everything else came free from the index.
 			MessageCount: nil,
@@ -160,6 +170,43 @@ func (a CodexAgent) Scan() []Session {
 			CacheKey:  dbPath + "#" + id,
 			FilePaths: paths,
 		})
+	}
+	return out
+}
+
+// codexModels maps each thread to its model, which the index keeps at the last turn's. Queried
+// apart from the listing, as is codexSpawned, so an older schema without it still lists.
+func codexModels(conn *sql.DB) map[string]string {
+	rows, err := conn.Query(`SELECT id, model FROM threads WHERE model IS NOT NULL`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, model string
+		if rows.Scan(&id, &model) == nil {
+			out[id] = model
+		}
+	}
+	return out
+}
+
+// codexSpawned counts the threads each thread spawned, nil if this Codex does not record it.
+// Guardian reviews name no parent, so they are in nobody's count.
+func codexSpawned(conn *sql.DB) map[string]int {
+	rows, err := conn.Query(`SELECT parent_thread_id, count(*) FROM thread_spawn_edges GROUP BY parent_thread_id`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if rows.Scan(&id, &n) == nil {
+			out[id] = n
+		}
 	}
 	return out
 }

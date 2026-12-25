@@ -15,6 +15,18 @@ func claudeSidecar(transcript string) string {
 	return strings.TrimSuffix(transcript, ".jsonl")
 }
 
+// claudeSubagents counts the subagent transcripts in the sidecar. A link is another session's.
+func claudeSubagents(transcript string) int {
+	entries, _ := os.ReadDir(filepath.Join(claudeSidecar(transcript), "subagents"))
+	n := 0
+	for _, e := range entries {
+		if e.Type().IsRegular() && filepath.Ext(e.Name()) == ".jsonl" {
+			n++
+		}
+	}
+	return n
+}
+
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()

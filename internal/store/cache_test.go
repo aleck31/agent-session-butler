@@ -33,8 +33,8 @@ func TestCacheSurvivesAcrossStores(t *testing.T) {
 	// A fresh store stands in for the next CLI process.
 	next := persistentStore(path, f)
 	groups := next.Scan()
-	if got := groups[0].Sessions[0]; got.MessageCount == nil || *got.MessageCount != 42 || got.Title != "enriched-s1" {
-		t.Errorf("scan did not carry the cached enrichment: count=%v title=%q", got.MessageCount, got.Title)
+	if got := groups[0].Sessions[0]; got.MessageCount == nil || *got.MessageCount != 42 || got.Title != "enriched-s1" || got.Model != "m" {
+		t.Errorf("scan did not carry the cached enrichment: count=%v title=%q model=%q", got.MessageCount, got.Title, got.Model)
 	}
 	next.EnrichGroup(groups[0])
 	if f.enriched != 1 {

@@ -43,6 +43,7 @@ func (f *fakeAgent) Enrich(s agent.Session) agent.Session {
 	n := 42
 	s.MessageCount = &n
 	s.Title = "enriched-" + s.ID
+	s.Model = "m"
 	return s
 }
 

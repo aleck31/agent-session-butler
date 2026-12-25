@@ -138,6 +138,24 @@ func (a KiroAgent) parse(sid string, paths []string) (Session, bool) {
 	}, true
 }
 
+// kiroV2Model reads the model out of session_state, which Scan stops short of. Sessions from
+// before Kiro recorded it have none.
+func kiroV2Model(jsonPath string) string {
+	raw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		return ""
+	}
+	for _, key := range []string{"session_state", "rts_model_state", "model_info"} {
+		i, ok := fieldStart(raw, key)
+		if !ok {
+			return ""
+		}
+		raw = raw[i:]
+	}
+	model, _ := topLevelString(raw, "model_id")
+	return model
+}
+
 // kiroMeta is the handful of fields Scan needs out of a session's .json.
 type kiroMeta struct {
 	cwd   string
@@ -358,7 +376,9 @@ func (a KiroAgent) Enrich(s Session) Session {
 			return true
 		})
 	}
-	return t.apply(s)
+	s = t.apply(s)
+	s.Model = kiroV2Model(s.CacheKey)
+	return s
 }
 
 // kiroLockLive is true only if the lock exists AND its PID is a live process.

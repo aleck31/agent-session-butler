@@ -22,6 +22,8 @@ type cacheEntry struct {
 	// Title is nil when Enrich left the scanned title alone, so a title the scan reads fresh
 	// (Codex's, from its index) is never overridden by an old copy.
 	Title *string `json:"title,omitempty"`
+	// Model is likewise "" when the scan already knew it.
+	Model string `json:"model,omitempty"`
 }
 
 func (e cacheEntry) valid(s agent.Session) bool {
@@ -35,6 +37,9 @@ func (e cacheEntry) apply(s agent.Session) agent.Session {
 	if e.Title != nil {
 		s.Title = *e.Title
 	}
+	if e.Model != "" {
+		s.Model = e.Model
+	}
 	return s
 }
 
@@ -47,6 +52,9 @@ func entryFor(scanned, enriched agent.Session) (cacheEntry, bool) {
 	if enriched.Title != scanned.Title {
 		t := enriched.Title
 		e.Title = &t
+	}
+	if enriched.Model != scanned.Model {
+		e.Model = enriched.Model
 	}
 	return e, true
 }

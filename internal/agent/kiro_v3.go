@@ -32,6 +32,7 @@ type kiroV3Meta struct {
 	ID             string   `json:"id"`
 	Title          string   `json:"title"`
 	WorkspacePaths []string `json:"workspacePaths"`
+	ModelID        string   `json:"modelId"`
 }
 
 func (a KiroAgent) scanV3() []Session {
@@ -107,6 +108,7 @@ func (a KiroAgent) parseV3(dir string) (Session, bool) {
 		CacheKey:   dir,
 		FilePaths:  []string{dir},
 		Extra:      map[string]string{"dir": dir},
+		Model:      meta.ModelID,
 	}, true
 }
 

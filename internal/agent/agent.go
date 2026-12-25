@@ -44,6 +44,10 @@ type Session struct {
 	Resume []string `json:"-"`
 	// Breakdown splits MessageCount and adds tool calls and thinking; nil until enriched.
 	Breakdown *Breakdown `json:"-"`
+	// Model wrote the last reply, as the agent names it; "" when unrecorded or not enriched yet.
+	Model string `json:"-"`
+	// Subagents is how many subagent sessions this one started; nil when the agent does not record it.
+	Subagents *int `json:"-"`
 	// RelocateBlocked is why mv/cp would refuse this session, from RelocateRefusal; "" if they would not.
 	RelocateBlocked string `json:"-"`
 }
