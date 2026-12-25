@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,7 +95,27 @@ func (s *Server) routes() {
 }
 
 // Handler exposes the router; the cmd layer builds the http.Server and listener.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return localOnly(s.mux) }
+
+// localOnly keeps other web pages out: listening on loopback does not, since any page open in
+// this machine's browser can send requests here. The Host check stops a page whose own name was
+// re-pointed at 127.0.0.1 (DNS rebinding), which the browser would treat as same-origin; the
+// cross-origin check stops the rest. Any port is fine, so an `ssh -L` tunnel works.
+func localOnly(next http.Handler) http.Handler {
+	next = http.NewCrossOriginProtection().Handler(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		ip := net.ParseIP(strings.Trim(host, "[]"))
+		if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			writeError(w, http.StatusForbidden, "open this page as localhost or 127.0.0.1, not "+host)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // --- handlers ---------------------------------------------------------------
 

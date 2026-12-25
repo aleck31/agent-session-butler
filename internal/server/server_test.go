@@ -35,6 +35,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	} else {
 		r = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
+	r.Host = "127.0.0.1:7788"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
@@ -453,5 +454,42 @@ func TestUpdateReportsOnlyANewerRelease(t *testing.T) {
 	w = do(t, New("99.0.0").Handler(), http.MethodGet, "/api/update", "")
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 0 {
 		t.Errorf("on the release: got %s, want {}", w.Body.String())
+	}
+}
+
+// Loopback keeps other machines out, not other web pages: a page in this machine's browser must
+// neither reach the API under its own name nor send it a cross-origin write.
+func TestOtherWebPagesAreRefused(t *testing.T) {
+	h := sandboxServer(t)
+	for name, tc := range map[string]struct {
+		method, host, site string
+		refused            bool
+	}{
+		"the UI itself":               {http.MethodPost, "127.0.0.1:7788", "same-origin", false},
+		"through a tunnel":            {http.MethodPost, "localhost:9000", "same-origin", false},
+		"IPv6 loopback":               {http.MethodGet, "[::1]:7788", "none", false},
+		"curl":                        {http.MethodPost, "127.0.0.1:7788", "", false},
+		"a rebound name reading":      {http.MethodGet, "attacker.example:7788", "same-origin", true},
+		"a rebound name writing":      {http.MethodDelete, "attacker.example:7788", "same-origin", true},
+		"another page writing":        {http.MethodPost, "127.0.0.1:7788", "cross-site", true},
+		"another local port, writing": {http.MethodPost, "localhost:7788", "same-site", true},
+	} {
+		path := "/api/session/nope"
+		switch tc.method {
+		case http.MethodPost:
+			path += "/rename"
+		case http.MethodGet:
+			path = "/api/groups"
+		}
+		r := httptest.NewRequest(tc.method, path, strings.NewReader(`{"title":"x"}`))
+		r.Host = tc.host
+		if tc.site != "" {
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := w.Code == http.StatusForbidden; got != tc.refused {
+			t.Errorf("%s: status %d, want refused=%v", name, w.Code, tc.refused)
+		}
 	}
 }
