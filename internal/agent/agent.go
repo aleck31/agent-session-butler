@@ -211,25 +211,10 @@ func shortTail(id string) string {
 }
 
 // forEachLine streams a file line by line, calling handle for each until it
-// returns false (stop) or EOF. Uses a large buffer because some Claude jsonl
-// files have single lines of many MB. The error matters to anything that writes
-// back what it read: a read cut short (a line over 64 MB, an I/O error) is a prefix.
+// returns false (stop) or EOF. The error matters to anything that writes back
+// what it read: a read cut short by an I/O error is a prefix.
 func forEachLine(path string, handle func(line string) bool) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	sc := bufio.NewScanner(f)
-	// Grow the token buffer to tolerate very long jsonl lines (up to 64 MB).
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		if !handle(sc.Text()) {
-			return nil
-		}
-	}
-	return sc.Err()
+	return forEachLineBytes(path, func(line []byte) bool { return handle(string(line)) })
 }
 
 // replaceFile writes path's new content to a fresh temp file beside it and renames

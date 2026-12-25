@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,5 +96,21 @@ func TestKiroV1CountWalk(t *testing.T) {
 		if count := got.user + got.agent; count != tc.count || title != tc.title {
 			t.Errorf("%s: kiroV1Count = (%d, %q), want (%d, %q)", name, got.user+got.agent, title, tc.count, tc.title)
 		}
+	}
+}
+
+// One oversized row, a pasted image or a huge tool result, must not hide the rest of the session.
+func TestForEachLineHasNoLengthLimit(t *testing.T) {
+	long := strings.Repeat("x", 65<<20)
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte("first\r\n"+long+"\n\nlast"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	if err := forEachLineBytes(path, func(line []byte) bool { got = append(got, len(line)); return true }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{5, len(long), 0, 4}; !slices.Equal(got, want) {
+		t.Errorf("line lengths = %v, want %v", got, want)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 )
 
@@ -11,19 +12,37 @@ import (
 // decoding each into a map made `list --path` take 8s on a 156 MB directory. These read a top-level
 // field by walking bytes, stopping at the key — no allocation, no dependence on key order.
 
-// forEachLineBytes is forEachLine without the per-line string copy; line is only valid during the call.
-func forEachLineBytes(path string, handle func(line []byte) bool) {
+// forEachLineBytes is forEachLine without the per-line string copy; line is only valid during the
+// call. Lines have no size limit: stopping at an oversized one would drop the rest of the session.
+func forEachLineBytes(path string, handle func(line []byte) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		if !handle(sc.Bytes()) {
-			return
+	r := bufio.NewReaderSize(f, 64*1024)
+	var long []byte // collects a line longer than the reader's buffer
+	for {
+		part, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			long = append(long, part...)
+			continue
 		}
+		line := part
+		if len(long) > 0 {
+			long = append(long, part...)
+			line = long
+		}
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if len(line) > 0 && !handle(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))) {
+			return nil
+		}
+		if err == io.EOF {
+			return nil
+		}
+		long = long[:0]
 	}
 }
 
