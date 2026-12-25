@@ -67,28 +67,41 @@ func hermesDatabases() []dbEntry {
 	return out
 }
 
-// Installed reports true only if some state.db actually holds a CLI session.
+// Installed reports true only if some state.db actually holds a session to list.
 // A bare state.db can exist with no sessions (e.g. a default ~/.hermes that was
 // never used), which shouldn't surface Hermes with an empty listing.
 func (HermesAgent) Installed() bool {
 	for _, db := range hermesDatabases() {
-		if dbHasCLISession(db.path) {
+		if dbHasSession(db.path) {
 			return true
 		}
 	}
 	return false
 }
 
-// dbHasCLISession does a cheap existence probe (LIMIT 1), not a full scan.
-func dbHasCLISession(path string) bool {
+// dbHasSession does a cheap existence probe (LIMIT 1), not a full scan.
+func dbHasSession(path string) bool {
 	conn, err := openRO(path)
 	if err != nil {
 		return false
 	}
 	defer conn.Close()
 	var one int
-	err = conn.QueryRow(`SELECT 1 FROM sessions WHERE source = 'cli' LIMIT 1`).Scan(&one)
+	err = conn.QueryRow(`SELECT 1 FROM sessions s WHERE ` + hermesInScope(conn) + ` LIMIT 1`).Scan(&one)
 	return err == nil
+}
+
+// hermesInScope is the condition, on sessions s, for one a person ran in a directory: from the
+// terminal, or from an editor over ACP. Newer Hermes files those under source 'local' and keeps
+// where they came from in created_source, a column older databases do not have.
+func hermesInScope(conn *sql.DB) string {
+	const surfaces = `('cli', 'tui', 'acp')`
+	in := `s.source IN ` + surfaces
+	var n int
+	if conn.QueryRow(`SELECT count(*) FROM pragma_table_info('sessions') WHERE name = 'created_source'`).Scan(&n) == nil && n > 0 {
+		in += ` OR (s.source = 'local' AND s.created_source IN ` + surfaces + `)`
+	}
+	return `(` + in + `)`
 }
 
 // Scan reads each profile's database concurrently: the per-database cost is random reads
@@ -125,12 +138,13 @@ func (a HermesAgent) scanDB(db dbEntry) []Session {
 	}
 	defer conn.Close()
 
-	active := activeSessionIDs(conn, db)       // ids the running gateway holds → locked
-	bytesByID, tallyByID := messageStats(conn) // per session: content bytes, activity by role
+	active := activeSessionIDs(conn, db) // ids the running gateway holds → locked
+	inScope := hermesInScope(conn)
+	bytesByID, tallyByID := messageStats(conn, inScope) // per session: content bytes, activity by role
 
-	// Only interactive CLI sessions — same scope as Kiro/Claude Code. Channel/
+	// Only interactive sessions — same scope as Kiro/Claude Code. Channel/
 	// cron/imported sessions have no meaningful cwd and would flood the listing.
-	rows, err := conn.Query(`SELECT id, title, cwd, message_count, started_at, ended_at, archived FROM sessions WHERE source = 'cli'`)
+	rows, err := conn.Query(`SELECT id, title, cwd, message_count, started_at, ended_at, archived FROM sessions s WHERE ` + inScope)
 	if err != nil {
 		return nil
 	}
@@ -183,14 +197,14 @@ func (a HermesAgent) scanDB(db dbEntry) []Session {
 //
 // Turns are user and assistant rows only. `role='tool'` is excluded to match the
 // other three agents: tool traffic is protocol, not conversation.
-func messageStats(conn *sql.DB) (bytesByID map[string]int64, tallyByID map[string]tally) {
-	// CLI sessions only, joined through the session_id index: gateway traffic is ~98% of
+func messageStats(conn *sql.DB, inScope string) (bytesByID map[string]int64, tallyByID map[string]tally) {
+	// Listed sessions only, joined through the session_id index: gateway traffic is ~98% of
 	// messages on a real store, and reading it all cold took over a minute. octet_length
 	// is read from the record header; length() on TEXT loads the content to count chars.
 	rows, err := conn.Query(`SELECT m.session_id, sum(octet_length(m.content)),
 		sum(m.role = 'user'), sum(m.role = 'assistant'), sum(m.role = 'tool')
 		FROM sessions s JOIN messages m ON m.session_id = s.id
-		WHERE s.source = 'cli' GROUP BY m.session_id`)
+		WHERE ` + inScope + ` GROUP BY m.session_id`)
 	if err != nil {
 		return nil, nil
 	}

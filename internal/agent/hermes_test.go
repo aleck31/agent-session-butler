@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,7 +98,47 @@ func writeGatewayPID(t *testing.T, dbPath string, pid int) {
 	}
 }
 
-// ADR-0001 D4: only source='cli' is in scope. Channel, cron and imported
+// Terminal and ACP sessions are in scope however this Hermes files them; the desktop app's and a
+// channel's are not, though newer Hermes files the first under 'local' too.
+func TestHermesScanCoversBothWaysASourceIsStored(t *testing.T) {
+	home := hermesSandbox(t)
+	path := filepath.Join(home, "state.db")
+	var rows []hermesRow
+	for _, id := range []string{"cli", "acp", "tui", "whatsapp", "local-cli", "local-acp", "local-desktop"} {
+		source, _, _ := strings.Cut(id, "-")
+		rows = append(rows, hermesRow{id: id, source: source, title: id, cwd: "/p", startedAt: 1000, contents: []string{"hi", "yo"}})
+	}
+	newHermesDB(t, path, rows, nil)
+	check := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, s := range (HermesAgent{}).Scan() {
+			got = append(got, s.ID)
+			if s.FileSize != 4 || *s.MessageCount != 2 {
+				t.Errorf("%s: %d bytes, %d messages; want 4 and 2", s.ID, s.FileSize, *s.MessageCount)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("scan = %v, want %v", got, want)
+		}
+	}
+	check("acp", "cli", "tui") // a database from before created_source
+
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{`ALTER TABLE sessions ADD COLUMN created_source TEXT`, `UPDATE sessions SET created_source = substr(id, 7) WHERE source = 'local'`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("acp", "cli", "local-acp", "local-cli", "tui")
+}
+
+// ADR-0001 D4: only interactive sources are in scope. Channel, cron and imported
 // sessions belong to a gateway-centric world and would flood the listing.
 func TestHermesScanOnlyCLISessions(t *testing.T) {
 	home := hermesSandbox(t)
