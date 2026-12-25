@@ -110,7 +110,7 @@ func (a KiroAgent) scanV1() []Session {
 			ModifiedAt:   msToTime(ms),
 			// v1 is not a live store — Kiro copies out of it rather than writing to
 			// it — so there is no lock to check.
-			Locked: false,
+			InUse: false,
 			// v1's primary key is (key, conversation_id), so the cwd belongs in the
 			// cache key too: the same id under another cwd is a different conversation.
 			CacheKey: dbPath + "#v1#" + c + "#" + id,

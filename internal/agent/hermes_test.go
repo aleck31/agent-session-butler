@@ -263,32 +263,32 @@ func TestHermesEmptyCwdBecomesUnknown(t *testing.T) {
 	}
 }
 
-// A Hermes session is locked only when its profile's gateway is running AND the
+// A Hermes session is in use only when its profile's gateway is running AND the
 // gateway currently holds that session.
 func TestHermesLockNeedsLiveGatewayAndRoutingEntry(t *testing.T) {
 	held := `{"session_id":"held"}`
 
 	for name, tc := range map[string]struct {
-		pid        int
-		writePID   bool
-		routing    []string
-		wantLocked map[string]bool
+		pid       int
+		writePID  bool
+		routing   []string
+		wantInUse map[string]bool
 	}{
 		"live gateway holding it": {
 			pid: os.Getpid(), writePID: true, routing: []string{held},
-			wantLocked: map[string]bool{"held": true, "idle": false},
+			wantInUse: map[string]bool{"held": true, "idle": false},
 		},
 		"live gateway, not holding it": {
 			pid: os.Getpid(), writePID: true, routing: nil,
-			wantLocked: map[string]bool{"held": false, "idle": false},
+			wantInUse: map[string]bool{"held": false, "idle": false},
 		},
 		"dead gateway with a stale routing entry": {
 			pid: deadPID, writePID: true, routing: []string{held},
-			wantLocked: map[string]bool{"held": false, "idle": false},
+			wantInUse: map[string]bool{"held": false, "idle": false},
 		},
 		"no gateway.pid at all": {
 			writePID: false, routing: []string{held},
-			wantLocked: map[string]bool{"held": false, "idle": false},
+			wantInUse: map[string]bool{"held": false, "idle": false},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -303,8 +303,8 @@ func TestHermesLockNeedsLiveGatewayAndRoutingEntry(t *testing.T) {
 			}
 
 			for _, s := range (HermesAgent{}).Scan() {
-				if want := tc.wantLocked[s.ID]; s.Locked != want {
-					t.Errorf("%s locked: got %v, want %v", s.ID, s.Locked, want)
+				if want := tc.wantInUse[s.ID]; s.InUse != want {
+					t.Errorf("%s inUse: got %v, want %v", s.ID, s.InUse, want)
 				}
 			}
 		})

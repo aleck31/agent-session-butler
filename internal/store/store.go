@@ -269,10 +269,10 @@ func (s *Store) enrichOne(sessions []agent.Session, i int) {
 }
 
 // Delete permanently removes a session, delegating to the owning agent (file
-// agents remove files; Hermes shells out to its CLI). Refuses locked sessions
+// agents remove files; Hermes shells out to its CLI). Refuses in-use sessions
 // (a live agent owns them). Returns an error message, or nil on success.
 func (s *Store) Delete(sess agent.Session) error {
-	if sess.Locked {
+	if sess.InUse {
 		return fmt.Errorf("session is in use by a running process")
 	}
 	a := s.agentNamed(sess.Agent)
@@ -453,7 +453,7 @@ func errSharedID(id string, hits []agent.Session) error {
 // RelocateByID moves (or copies, if asCopy) the session with the given id to
 // newCwd, delegating to the owning agent. The outcome's Cwd is where it was actually
 // filed, not necessarily the string passed in: the target is expanded and validated.
-// Refuses locked sessions and targets that are not an existing directory.
+// Refuses in-use sessions and targets that are not an existing directory.
 func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent.Relocated, error) {
 	s.mutate.Lock()
 	defer s.mutate.Unlock()
@@ -465,7 +465,7 @@ func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent
 	if err != nil {
 		return agent.Relocated{}, err
 	}
-	if sess.Locked {
+	if sess.InUse {
 		return agent.Relocated{}, fmt.Errorf("session is in use by a running process")
 	}
 	a := s.agentNamed(sess.Agent)
@@ -483,7 +483,7 @@ func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent
 }
 
 // RenameByID sets a session's title in its owning agent's own metadata, so the
-// agent shows the new title too. Refuses locked sessions and blank titles.
+// agent shows the new title too. Refuses in-use sessions and blank titles.
 // Returns the trimmed title that was actually written.
 func (s *Store) RenameByID(id, store, path, title string) (string, error) {
 	s.mutate.Lock()
@@ -499,7 +499,7 @@ func (s *Store) RenameByID(id, store, path, title string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if sess.Locked {
+	if sess.InUse {
 		return "", fmt.Errorf("session is in use by a running process")
 	}
 	a := s.agentNamed(sess.Agent)

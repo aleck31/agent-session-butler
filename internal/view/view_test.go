@@ -41,6 +41,7 @@ func TestFlatContract(t *testing.T) {
 	resumable.Breakdown = &agent.Breakdown{User: &u, Agent: &a, ToolCalls: &tc}
 	none := 0
 	resumable.Model, resumable.Subagents = "m", &none // none started is still reported
+	resumable.InUse = true
 	g := liveGroup(t, resumable)
 	got := Flat([]string{"Kiro"}, []store.Group{g}, "0.6.1")
 
@@ -65,7 +66,7 @@ func TestFlatContract(t *testing.T) {
 	}
 	assertKeys(t, "session", sessions[0].(map[string]any),
 		"id", "agent", "cwd", "profile", "store", "orphan", "title",
-		"messageCount", "fileSize", "sizeHuman", "modifiedAt", "locked", "resume", "breakdown", "relocatable", "model", "subagents")
+		"messageCount", "fileSize", "sizeHuman", "modifiedAt", "inUse", "resume", "breakdown", "relocatable", "model", "subagents")
 	// thinking is absent here because this store does not record it — absent, not 0.
 	assertKeys(t, "breakdown", sessions[0].(map[string]any)["breakdown"].(map[string]any),
 		"user", "agent", "toolCalls")
@@ -73,6 +74,9 @@ func TestFlatContract(t *testing.T) {
 	// Every session carries its own cwd/profile/orphan so a caller needs no
 	// back-reference to a group (ADR-0002 D2).
 	s := sessions[0].(map[string]any)
+	if s["inUse"] != true {
+		t.Errorf("inUse: got %v, want true", s["inUse"])
+	}
 	if s["cwd"] != g.Cwd {
 		t.Errorf("cwd: got %v, want %v", s["cwd"], g.Cwd)
 	}

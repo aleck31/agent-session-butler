@@ -13,7 +13,7 @@ import (
 // in-memory cache never helped it, and a consumer switching directories paid the full parse every
 // time. Entries are validated by mtime and size, never by age, so nothing is ever served stale.
 
-// cacheEntry is only what Enrich adds; everything else, Locked included, comes from the current scan.
+// cacheEntry is only what Enrich adds; everything else, InUse included, comes from the current scan.
 type cacheEntry struct {
 	MTime     time.Time        `json:"mtime"`
 	Size      int64            `json:"size"`

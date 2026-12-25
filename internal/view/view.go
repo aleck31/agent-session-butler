@@ -30,11 +30,11 @@ type Session struct {
 	FileSize     int64     `json:"fileSize"`
 	SizeHuman    string    `json:"sizeHuman"`
 	ModifiedAt   time.Time `json:"modifiedAt"` // RFC3339
-	Locked       bool      `json:"locked"`
+	InUse        bool      `json:"inUse"`      // a live process has it open; false where that cannot be detected
 	// Resume is the argv that reopens the session, run from cwd; absent when the agent has none.
 	Resume []string `json:"resume,omitempty"`
-	// Relocatable is whether mv/cp would accept the session, decided by the code they run; a lock,
-	// which comes and goes, is reported separately in locked. RelocateBlocked says why not.
+	// Relocatable is whether mv/cp would accept the session, decided by the code they run; use by a
+	// process, which comes and goes, is reported separately in inUse. RelocateBlocked says why not.
 	Relocatable     bool   `json:"relocatable"`
 	RelocateBlocked string `json:"relocateBlocked,omitempty"`
 	// Breakdown splits messageCount by kind and adds tool calls and thinking; parts a store
@@ -110,7 +110,7 @@ func sessionsOf(g store.Group) []Session {
 			FileSize:        s.FileSize,
 			SizeHuman:       store.HumanSize(s.FileSize),
 			ModifiedAt:      s.ModifiedAt,
-			Locked:          s.Locked,
+			InUse:           s.InUse,
 			Resume:          s.Resume,
 			Breakdown:       s.Breakdown,
 			Model:           s.Model,

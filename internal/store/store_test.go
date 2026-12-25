@@ -105,7 +105,7 @@ func withProfile(p string) func(*agent.Session) {
 	}
 }
 
-func locked() func(*agent.Session) { return func(s *agent.Session) { s.Locked = true } }
+func inUse() func(*agent.Session) { return func(s *agent.Session) { s.InUse = true } }
 
 func withSize(n int64) func(*agent.Session) { return func(s *agent.Session) { s.FileSize = n } }
 
@@ -355,18 +355,18 @@ func TestEnrichGroupTolreatesUnknownAgent(t *testing.T) {
 	}
 }
 
-// A live agent owns its locked sessions — deletion must be refused before any
+// A live agent owns its in-use sessions — deletion must be refused before any
 // agent is asked to act.
-func TestDeleteRefusesLockedSessions(t *testing.T) {
+func TestDeleteRefusesInUseSessions(t *testing.T) {
 	f := &fakeAgent{name: "Kiro"}
 	s := newTestStore(f)
 
-	err := s.Delete(sess("k1", "Kiro", "/x", 1, locked()))
+	err := s.Delete(sess("k1", "Kiro", "/x", 1, inUse()))
 	if err == nil {
-		t.Fatal("expected an error deleting a locked session")
+		t.Fatal("expected an error deleting an in-use session")
 	}
 	if len(f.deleted) != 0 {
-		t.Errorf("the agent was asked to delete a locked session: %v", f.deleted)
+		t.Errorf("the agent was asked to delete an in-use session: %v", f.deleted)
 	}
 }
 
@@ -477,14 +477,14 @@ func TestRelocateByID(t *testing.T) {
 		}
 	})
 
-	t.Run("locked sessions are refused", func(t *testing.T) {
-		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1, locked())}}
+	t.Run("in-use sessions are refused", func(t *testing.T) {
+		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/old", 1, inUse())}}
 		s := newTestStore(f)
 		if _, err := s.RelocateByID("k1", "", "", t.TempDir(), false); err == nil {
-			t.Error("expected an error relocating a locked session")
+			t.Error("expected an error relocating an in-use session")
 		}
 		if len(f.relocated) != 0 {
-			t.Errorf("the agent was asked to relocate a locked session: %v", f.relocated)
+			t.Errorf("the agent was asked to relocate an in-use session: %v", f.relocated)
 		}
 	})
 
@@ -690,14 +690,14 @@ func TestRenameByID(t *testing.T) {
 		}
 	})
 
-	t.Run("locked sessions are refused", func(t *testing.T) {
-		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/x", 1, locked())}}
+	t.Run("in-use sessions are refused", func(t *testing.T) {
+		f := &fakeAgent{name: "Kiro", sessions: []agent.Session{sess("k1", "Kiro", "/x", 1, inUse())}}
 		s := newTestStore(f)
 		if _, err := s.RenameByID("k1", "", "", "new"); err == nil {
-			t.Error("expected an error renaming a locked session")
+			t.Error("expected an error renaming an in-use session")
 		}
 		if len(f.renamed) != 0 {
-			t.Errorf("the agent was asked to rename a locked session: %v", f.renamed)
+			t.Errorf("the agent was asked to rename an in-use session: %v", f.renamed)
 		}
 	})
 

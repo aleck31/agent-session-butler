@@ -138,7 +138,7 @@ func (a HermesAgent) scanDB(db dbEntry) []Session {
 	}
 	defer conn.Close()
 
-	active := activeSessionIDs(conn, db) // ids the running gateway holds → locked
+	active := activeSessionIDs(conn, db) // ids the running gateway holds → in use
 	inScope := hermesInScope(conn)
 	bytesByID, tallyByID := messageStats(conn, inScope) // per session: content bytes, activity by role
 
@@ -183,7 +183,7 @@ func (a HermesAgent) scanDB(db dbEntry) []Session {
 			// complete coverage, unlike the sparse token columns); 0 if none.
 			FileSize:   bytesByID[id],
 			ModifiedAt: unixToTime(ts),
-			Locked:     active[id],
+			InUse:      active[id],
 			CacheKey:   db.path + "#" + id,
 			Extra:      map[string]string{"profile": db.profile},
 		}))
@@ -294,7 +294,7 @@ func (HermesAgent) RelocateRefusal(Session) error {
 }
 
 // activeSessionIDs returns the set of session ids the profile's running gateway
-// currently holds — those are treated as locked. Empty if the gateway isn't
+// currently holds — those are treated as in use. Empty if the gateway isn't
 // live. Session ids live inside gateway_routing.entry_json (a JSON blob), not a
 // column, and join 1:1 to sessions.id.
 func activeSessionIDs(conn *sql.DB, db dbEntry) map[string]bool {

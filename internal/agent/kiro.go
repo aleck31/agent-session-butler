@@ -121,7 +121,7 @@ func (a KiroAgent) parse(sid string, paths []string) (Session, bool) {
 		}
 	}
 
-	locked := lockPath != "" && kiroLockLive(lockPath)
+	inUse := lockPath != "" && kiroLockLive(lockPath)
 
 	return Session{
 		ID:           sid,
@@ -131,7 +131,7 @@ func (a KiroAgent) parse(sid string, paths []string) (Session, bool) {
 		MessageCount: nil, // counting jsonl lines is slow; done lazily on demand
 		FileSize:     totalSize,
 		ModifiedAt:   newest,
-		Locked:       locked,
+		InUse:        inUse,
 		Store:        kiroStoreV2,
 		CacheKey:     jsonPath,
 		FilePaths:    paths,

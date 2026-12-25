@@ -25,7 +25,7 @@ type Session struct {
 	MessageCount *int      `json:"messageCount"` // nil = not counted yet (enriched lazily)
 	FileSize     int64     `json:"fileSize"`     // total bytes; 0 for DB-backed sessions
 	ModifiedAt   time.Time `json:"modifiedAt"`   // newest mtime (file agents) / ended_at (Hermes)
-	Locked       bool      `json:"locked"`       // held by a live process (a running agent owns the lock)
+	InUse        bool      `json:"inUse"`        // a live process has it open
 	// Store names the backing store when an agent keeps more than one and the same
 	// id can appear in each. Kiro does: "v1", "v2" and "v3", the names its own CLI uses.
 	// Empty for agents with a single store.
@@ -98,7 +98,7 @@ type Agent interface {
 	Enrich(s Session) Session
 	// Delete permanently removes the session. File agents remove their files;
 	// Hermes shells out to its CLI (never touches the DB directly). Refusing a
-	// locked session is the store's job, not the agent's.
+	// in-use session is the store's job, not the agent's.
 	Delete(s Session) error
 	// Relocate re-homes the session to newCwd. When asCopy is false (move) the session's cwd association changes in place;
 	// when true (copy) the original is kept and a fresh copy is created under a new id.
@@ -107,7 +107,7 @@ type Agent interface {
 	// Rename sets the session's title in the agent's own metadata, so the new
 	// title is what that agent shows too. Each backend stores a title somewhere
 	// different and every one of them has an owner-blessed way to change it, so
-	// none of these write around the agent. Refusing a locked session is the
+	// none of these write around the agent. Refusing an in-use session is the
 	// store's job. Agents that can't rename return ErrRenameUnsupported.
 	Rename(s Session, title string) error
 }

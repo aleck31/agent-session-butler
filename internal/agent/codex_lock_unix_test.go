@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// A session is locked while a process holds its writer-lock flock; a file left
+// A session is in use while a process holds its writer-lock flock; a file left
 // behind with no holder is not a lock.
-func TestCodexSessionIsLockedWhileItsWriterLockIsHeld(t *testing.T) {
+func TestCodexSessionIsInUseWhileItsWriterLockIsHeld(t *testing.T) {
 	home := codexSandbox(t)
 	newCodexDB(t, home, 5, []codexRow{
 		{id: "live", cwd: "/x", title: "t", source: `"cli"`, updatedMs: 2},
@@ -36,9 +36,9 @@ func TestCodexSessionIsLockedWhileItsWriterLockIsHeld(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, s := range (CodexAgent{}).Scan() {
-		got[s.ID] = s.Locked
+		got[s.ID] = s.InUse
 	}
 	if !got["live"] || got["stale"] {
-		t.Errorf("locked: got %v, want live only", got)
+		t.Errorf("inUse: got %v, want live only", got)
 	}
 }

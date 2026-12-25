@@ -63,7 +63,7 @@ func (a ClaudeCodeAgent) Scan() []Session {
 				continue
 			}
 			if s, ok := a.parse(filepath.Join(dir, f.Name()), d.Name()); ok {
-				s.Locked = live[s.ID]
+				s.InUse = live[s.ID]
 				if claudeEncodeCwd(s.Cwd) == d.Name() {
 					dirCwd = s.Cwd
 				}
@@ -185,7 +185,7 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 		MessageCount: nil,
 		FileSize:     fileSize,
 		ModifiedAt:   modified,
-		Locked:       false, // set by Scan from the live-session records
+		InUse:        false, // set by Scan from the live-session records
 		CacheKey:     path,
 		FilePaths:    []string{path},
 		Subagents:    &subagents,

@@ -33,7 +33,7 @@ func writeJSON(v any) {
 }
 
 // version is the release version, printed by `asbutler version`.
-const version = "0.9.0"
+const version = "0.9.1"
 
 func main() {
 	agent.Version = version // one authoritative version, shared with agents we call
@@ -469,7 +469,7 @@ func cmdRelocate(args []string, asCopy bool) {
 	}
 	ids, newCwd := pos[:len(pos)-1], pos[len(pos)-1]
 
-	// Best-effort, reported per id. A locked session or an agent that cannot
+	// Best-effort, reported per id. An in-use session or an agent that cannot
 	// relocate will always fail, and rejecting the whole batch over one of those
 	// would leave no way to make progress; a move cannot be rolled back anyway,
 	// so an all-or-nothing guarantee is not on offer either way.

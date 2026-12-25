@@ -166,7 +166,7 @@ func (a CodexAgent) Scan() []Session {
 			ModifiedAt:   msToTime(ms),
 			// A live Codex process holds a flock on this file for every thread it has
 			// open, and `codex delete` refuses those with an unhelpful message.
-			Locked:    flockHeld(filepath.Join(lockDir, id+".lock")),
+			InUse:     flockHeld(filepath.Join(lockDir, id+".lock")),
 			CacheKey:  dbPath + "#" + id,
 			FilePaths: paths,
 			Extra:     codexExtra(source.String),

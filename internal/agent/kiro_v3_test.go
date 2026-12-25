@@ -85,8 +85,8 @@ func TestKiroV3Scan(t *testing.T) {
 	if s.FileSize < 1000 {
 		t.Errorf("size %d leaves out tool-outputs/, which is disk the session occupies", s.FileSize)
 	}
-	if s.Locked {
-		t.Error("locked without a .lock")
+	if s.InUse {
+		t.Error("in use without a .lock")
 	}
 }
 
@@ -94,11 +94,11 @@ func TestKiroV3LockFollowsThePid(t *testing.T) {
 	home := v3Sandbox(t)
 	dir := writeV3(t, home, "h", "sess_x", "/p", "t")
 	writeFile(t, filepath.Join(dir, ".lock"), `{"pid":`+strconv.Itoa(os.Getpid())+`,"started_at":"2026-10-22T03:41:38Z"}`)
-	if s, _ := (KiroAgent{}).parseV3(dir); !s.Locked {
+	if s, _ := (KiroAgent{}).parseV3(dir); !s.InUse {
 		t.Error("a live pid in .lock should lock the session")
 	}
 	writeFile(t, filepath.Join(dir, ".lock"), `{"pid":999999999}`)
-	if s, _ := (KiroAgent{}).parseV3(dir); s.Locked {
+	if s, _ := (KiroAgent{}).parseV3(dir); s.InUse {
 		t.Error("a dead pid in .lock should not lock the session")
 	}
 }
@@ -381,9 +381,9 @@ func TestKiroV3LeaseLocksOnlyWhileHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, tc := range map[string]struct {
-		pid    int
-		at     time.Time
-		locked bool
+		pid   int
+		at    time.Time
+		inUse bool
 	}{
 		"sess_held":   {os.Getpid(), time.Now(), true},
 		"sess_dead":   {1 << 30, time.Now(), false},
@@ -394,8 +394,8 @@ func TestKiroV3LeaseLocksOnlyWhileHeld(t *testing.T) {
 		if id == "sess_reused" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 			continue // the start time is not looked up there
 		}
-		if s, _ := (KiroAgent{}).parseV3(dir); s.Locked != tc.locked {
-			t.Errorf("%s: locked = %v, want %v", id, s.Locked, tc.locked)
+		if s, _ := (KiroAgent{}).parseV3(dir); s.InUse != tc.inUse {
+			t.Errorf("%s: inUse = %v, want %v", id, s.InUse, tc.inUse)
 		}
 	}
 }

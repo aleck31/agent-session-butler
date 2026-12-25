@@ -65,13 +65,13 @@ func TestCacheIsInvalidatedByMtimeOrSize(t *testing.T) {
 func TestCacheNeverServesScanFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enrich.json")
 	f := &fakeAgent{name: "A", sessions: []agent.Session{sess("s1", "A", "/p", 100)}}
-	f.sessions[0].Locked = true
+	f.sessions[0].InUse = true
 	enrichAll(persistentStore(path, f))
 
-	f.sessions[0].Locked = false
+	f.sessions[0].InUse = false
 	got := enrichAll(persistentStore(path, f))[0]
-	if got.Locked {
-		t.Error("Locked came from the cache rather than the current scan")
+	if got.InUse {
+		t.Error("InUse came from the cache rather than the current scan")
 	}
 }
 

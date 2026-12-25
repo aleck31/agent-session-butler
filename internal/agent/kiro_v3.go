@@ -103,7 +103,7 @@ func (a KiroAgent) parseV3(dir string) (Session, bool) {
 		Title:      cleaned,
 		FileSize:   size,
 		ModifiedAt: newest,
-		Locked:     kiroLockLive(filepath.Join(dir, ".lock")) || kiroLeaseLive(filepath.Base(dir)),
+		InUse:      kiroLockLive(filepath.Join(dir, ".lock")) || kiroLeaseLive(filepath.Base(dir)),
 		Store:      kiroStoreV3,
 		CacheKey:   dir,
 		FilePaths:  []string{dir},

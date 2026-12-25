@@ -153,7 +153,7 @@ func TestKiroEnrichWithoutJsonlIsZero(t *testing.T) {
 	}
 }
 
-// A lock file only means "locked" if its PID is a live process — a crashed agent
+// A lock file only means "in use" if its PID is a live process — a crashed agent
 // leaves a stale lock that must not block cleanup.
 func TestKiroLockRequiresALivePID(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -174,18 +174,18 @@ func TestKiroLockRequiresALivePID(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("scan: got %d sessions, want 1", len(got))
 			}
-			if got[0].Locked != tc.want {
-				t.Errorf("locked: got %v, want %v", got[0].Locked, tc.want)
+			if got[0].InUse != tc.want {
+				t.Errorf("inUse: got %v, want %v", got[0].InUse, tc.want)
 			}
 		})
 	}
 }
 
-func TestKiroNoLockFileIsUnlocked(t *testing.T) {
+func TestKiroNoLockFileIsNotInUse(t *testing.T) {
 	sandboxHome(t)
 	writeKiroBundle(t, "sid1", map[string]any{"cwd": "/x"}, nil)
-	if (KiroAgent{}).Scan()[0].Locked {
-		t.Error("locked: got true with no .lock file")
+	if (KiroAgent{}).Scan()[0].InUse {
+		t.Error("inUse: got true with no .lock file")
 	}
 }
 

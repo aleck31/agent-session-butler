@@ -616,9 +616,9 @@ func TestClaudeRelocateRefusesAnExistingTarget(t *testing.T) {
 	}
 }
 
-// A session named by a live Claude process's sessions/<pid>.json is locked; a record left
+// A session named by a live Claude process's sessions/<pid>.json is in use; a record left
 // by a process that has exited is not.
-func TestClaudeSessionHeldByARunningClaudeIsLocked(t *testing.T) {
+func TestClaudeSessionHeldByARunningClaudeIsInUse(t *testing.T) {
 	home := sandboxHome(t)
 	writeClaudeSession(t, claudeEncodeCwd("/p"), "live", userLine("live", "/p", "q"))
 	writeClaudeSession(t, claudeEncodeCwd("/p"), "gone", userLine("gone", "/p", "q"))
@@ -637,8 +637,8 @@ func TestClaudeSessionHeldByARunningClaudeIsLocked(t *testing.T) {
 		}
 	}
 	for _, s := range (ClaudeCodeAgent{}).Scan() {
-		if want := s.ID == "live"; s.Locked != want {
-			t.Errorf("%s: locked = %v, want %v", s.ID, s.Locked, want)
+		if want := s.ID == "live"; s.InUse != want {
+			t.Errorf("%s: inUse = %v, want %v", s.ID, s.InUse, want)
 		}
 	}
 }

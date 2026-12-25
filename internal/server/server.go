@@ -33,7 +33,7 @@ type Server struct {
 
 	// snap is the scan behind the groups the UI last loaded, so opening a directory
 	// enriches it without rescanning the machine. Mutations drop it; their own lock
-	// checks always rescan (store.findAll), so a stale `locked` here is display-only.
+	// checks always rescan (store.findAll), so a stale `inUse` here is display-only.
 	snapMu sync.Mutex
 	snap   []store.Group
 }
