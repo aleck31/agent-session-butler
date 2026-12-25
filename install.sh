@@ -112,17 +112,23 @@ download_via_curl() {
 # kernel SIGKILLs it. The upgrade appeared to succeed and left an installed
 # binary that died instantly with exit 137. Renaming gives a fresh inode.
 install_staged() {
-  chmod +x "$STAGE"
   mv -f "$STAGE" "$BIN"
 }
 
 download_release() {
-  local suffix tag
+  local suffix tag got
   suffix="$(asset_suffix)" || exit 1
   tag="$(latest_release_tag)"
   [ -n "$tag" ] || { echo "error: could not resolve the latest release tag" >&2; exit 1; }
 
   if download_via_curl "$suffix" "$tag" || download_via_gh "$suffix" "$tag"; then
+    # Run it before it replaces a working binary, as `asbutler update` does.
+    chmod +x "$STAGE"
+    got="$(ASBUTLER_NO_UPDATE_CHECK=1 "$STAGE" version 2>&1 | awk 'NR==1')" || true
+    [ "$got" = "asbutler $tag" ] || {
+      echo "error: the downloaded binary does not run as $tag (it says: ${got:-nothing}); $BIN is unchanged." >&2
+      exit 1
+    }
     install_staged
     return 0
   fi
