@@ -69,6 +69,10 @@ func (g Group) CwdExists() bool {
 type Store struct {
 	agents []agent.Agent
 
+	// mutate serialises delete, move and rename: each finds a session, then rewrites or removes
+	// what it found, and the web UI's requests run concurrently.
+	mutate sync.Mutex
+
 	mu        sync.RWMutex
 	cache     map[string]cacheEntry // keyed by CacheKey; see cache.go
 	cachePath string                // "" keeps the cache in memory only
@@ -373,6 +377,8 @@ func inStore(store string) string {
 // layer). When one id names several conversations that the owning agent can only
 // delete together, allWithID has to say so — no narrowing can remove just one.
 func (s *Store) DeleteByID(id, store, path string, allWithID bool) ([]agent.Session, error) {
+	s.mutate.Lock()
+	defer s.mutate.Unlock()
 	// The guard deliberately ignores path: narrowing by cwd cannot narrow the delete,
 	// because the agent removes every session carrying this id. Honouring path here
 	// would make one look precise and silently take the others with it.
@@ -449,6 +455,8 @@ func errSharedID(id string, hits []agent.Session) error {
 // filed, not necessarily the string passed in: the target is expanded and validated.
 // Refuses locked sessions and targets that are not an existing directory.
 func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent.Relocated, error) {
+	s.mutate.Lock()
+	defer s.mutate.Unlock()
 	target, err := resolveTargetCwd(newCwd)
 	if err != nil {
 		return agent.Relocated{}, err
@@ -478,6 +486,8 @@ func (s *Store) RelocateByID(id, store, path, newCwd string, asCopy bool) (agent
 // agent shows the new title too. Refuses locked sessions and blank titles.
 // Returns the trimmed title that was actually written.
 func (s *Store) RenameByID(id, store, path, title string) (string, error) {
+	s.mutate.Lock()
+	defer s.mutate.Unlock()
 	t := strings.TrimSpace(title)
 	if t == "" {
 		return "", fmt.Errorf("title must not be empty")
