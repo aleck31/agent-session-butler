@@ -151,3 +151,62 @@ func TestClaudeSidecarFollowsItsSession(t *testing.T) {
 		}
 	})
 }
+
+// Claude keeps more under ~/.claude by session id. It goes with the session and counts in its
+// size, except while a copied project dir holds the same id; a link's target is never touched.
+func TestClaudeRecordsGoWithTheirSession(t *testing.T) {
+	const id, other = "554b6fb8-a0d2-4145-a02d-bd2ce6fbf2d6", "11111111-a0d2-4145-a02d-bd2ce6fbf2d6"
+	home := sandboxHome(t)
+	claude := filepath.Join(home, ".claude")
+	for _, p := range []string{"session-env/" + id + "/e", "file-history/" + id + "/v1", "file-history/" + other + "/v1", "debug/" + other + ".txt", "elsewhere/keep"} {
+		p = filepath.Join(claude, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, p, "12345")
+	}
+	link := filepath.Join(claude, "debug", id+".txt")
+	if err := os.Symlink(filepath.Join(claude, "elsewhere", "keep"), link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	line := `{"type":"user","cwd":"/p","sessionId":"` + id + `","message":{"content":"hi"}}`
+	writeClaudeSession(t, "-p", id, line)
+	writeClaudeSession(t, "-copy", id, line)
+
+	mine := []string{filepath.Join(claude, "session-env", id), filepath.Join(claude, "file-history", id), link}
+	left := func() (n int) {
+		for _, p := range mine {
+			if _, err := os.Lstat(p); err == nil {
+				n++
+			}
+		}
+		return n
+	}
+	for i, want := range []int{3, 0} { // the first delete leaves the copy, which still uses them
+		s := ClaudeCodeAgent{}.Scan()[0]
+		if size := int64(len(line) + 1 + 10); s.FileSize != size {
+			t.Errorf("size = %d, want the transcript and its records, %d", s.FileSize, size)
+		}
+		if err := (ClaudeCodeAgent{}).Delete(s); err != nil {
+			t.Fatal(err)
+		}
+		if got := left(); got != want {
+			t.Errorf("after delete %d: %d records left, want %d", i+1, got, want)
+		}
+	}
+	for _, p := range []string{"file-history/" + other + "/v1", "debug/" + other + ".txt", "elsewhere/keep"} {
+		if !fileExists(filepath.Join(claude, filepath.FromSlash(p))) {
+			t.Errorf("%s is gone, and was not this session's", p)
+		}
+	}
+}
+
+// The id comes from a file name, and joined unchecked a name like ".." would reach the parent.
+func TestClaudeRecordsNeedARealID(t *testing.T) {
+	sandboxHome(t)
+	for _, name := range []string{"..", ".", "", "notes", "{554b6fb8-a0d2-4145-a02d-bd2ce6fbf2d6}"} {
+		if got := claudeRecords(filepath.Join(claudeProjectsRoot(), "-p") + "/" + name + ".jsonl"); got != nil {
+			t.Errorf("%q: %v, want none", name, got)
+		}
+	}
+}

@@ -124,6 +124,9 @@ func (a ClaudeCodeAgent) parse(path, dirName string) (Session, bool) {
 		return Session{}, false
 	}
 	fileSize := info.Size() + treeSize(claudeSidecar(path))
+	for _, p := range claudeRecords(path) {
+		fileSize += treeSize(p)
+	}
 	subagents := claudeSubagents(path)
 	modified := info.ModTime()
 
@@ -305,12 +308,18 @@ func claudeTypedByPerson(line []byte) bool {
 	return person
 }
 
-// Delete removes the session's sidecar, then its .jsonl: the transcript is what lists the session,
-// so a failure part-way leaves it there to retry.
+// Delete removes the session's sidecar and records, then its .jsonl: the transcript is what lists
+// the session, so a failure part-way leaves it there to retry. A link is removed, not followed.
 func (a ClaudeCodeAgent) Delete(s Session) error {
 	if src := a.primaryFile(s); src != "" {
-		if err := os.RemoveAll(claudeSidecar(src)); err != nil {
-			return fmt.Errorf("failed to delete %s: %w", filepath.Base(claudeSidecar(src)), err)
+		rest := []string{claudeSidecar(src)}
+		if !claudeSharedID(src) {
+			rest = append(rest, claudeRecords(src)...)
+		}
+		for _, p := range rest {
+			if err := os.RemoveAll(p); err != nil {
+				return fmt.Errorf("failed to delete %s: %w", p, err)
+			}
 		}
 	}
 	return deleteFiles(s)

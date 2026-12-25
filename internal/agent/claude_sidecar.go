@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // claudeSidecar is the directory Claude keeps beside a transcript, <id>/ next to <id>.jsonl, for
@@ -25,6 +27,29 @@ func claudeSubagents(transcript string) int {
 		}
 	}
 	return n
+}
+
+// claudeRecords are what Claude keeps under ~/.claude by session id alone: the session's
+// environment, the versions of files it edited, and its debug log. Any may be missing. None for a
+// name that is not a session id, which would otherwise pick a path of its own.
+func claudeRecords(transcript string) []string {
+	id := filepath.Base(claudeSidecar(transcript))
+	if len(id) != 36 || uuid.Validate(id) != nil {
+		return nil
+	}
+	root := filepath.Dir(claudeProjectsRoot())
+	return []string{
+		filepath.Join(root, "session-env", id),
+		filepath.Join(root, "file-history", id),
+		filepath.Join(root, "debug", id+".txt"),
+	}
+}
+
+// claudeSharedID reports whether another project dir holds a transcript of the same id, as a
+// copied project dir does; the two then share one set of records.
+func claudeSharedID(transcript string) bool {
+	same, _ := filepath.Glob(filepath.Join(claudeProjectsRoot(), "*", filepath.Base(transcript)))
+	return len(same) > 1
 }
 
 func isDir(path string) bool {

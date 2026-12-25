@@ -24,7 +24,7 @@ A single static Go binary. Runs on Linux, macOS, and Windows. Provides a termina
 | Agent | Session storage |
 |-------|-----------------|
 | Kiro | three stores: rows in `data.sqlite3` (v1), files under `~/.kiro/sessions/cli/` (v2), and one directory per session under `~/.kiro/sessions/<sha256(cwd)[:16]>/` (v3) |
-| Claude Code | `~/.claude/projects/<encoded-cwd>/<id>.jsonl`, plus `<id>/` beside it for subagent transcripts and saved tool outputs; a running Claude names the session it holds in `~/.claude/sessions/<pid>.json` |
+| Claude Code | `~/.claude/projects/<encoded-cwd>/<id>.jsonl`, plus `<id>/` beside it for subagent transcripts and saved tool outputs, and `session-env/<id>/`, `file-history/<id>/` and `debug/<id>.txt` under `~/.claude`, all deleted with the session and counted in its size; a running Claude names the session it holds in `~/.claude/sessions/<pid>.json` |
 | Codex | rollout `.jsonl` files indexed by `threads` in `$CODEX_HOME/state_<n>.sqlite` (default `~/.codex`) |
 | Hermes | SQLite `state.db` per profile under `$HERMES_HOME` (default `~/.hermes`) |
 
