@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeV3 lays out one v3 session the way kiro-cli 2.33 does: sessions/<hash>/<id>/{session.json,messages.jsonl}.
@@ -367,5 +369,33 @@ func TestKiroV3SteeringMarkIsNotAMessage(t *testing.T) {
 	last := turns[2].Messages
 	if len(last) != 2 || last[1].Text != "A cat." {
 		t.Errorf("last turn = %+v, want the image prompt and its reply", last)
+	}
+}
+
+// A session held over ACP leaves no .lock, only a lease; unlocked, a delete took its history from
+// under it. A lease left behind must not lock one, even once its pid belongs to something else.
+func TestKiroV3LeaseLocksOnlyWhileHeld(t *testing.T) {
+	home := v3Sandbox(t)
+	leases := filepath.Join(home, ".kiro", "session-leases")
+	if err := os.MkdirAll(leases, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for id, tc := range map[string]struct {
+		pid    int
+		at     time.Time
+		locked bool
+	}{
+		"sess_held":   {os.Getpid(), time.Now(), true},
+		"sess_dead":   {1 << 30, time.Now(), false},
+		"sess_reused": {os.Getpid(), time.Now().Add(-24 * time.Hour), false},
+	} {
+		dir := writeV3(t, home, "h", id, "/p", "t")
+		writeFile(t, filepath.Join(leases, id+".lease"), fmt.Sprintf(`{"v":1,"pid":%d,"acquiredAt":%q}`, tc.pid, tc.at.UTC().Format("2006-01-02T15:04:05.000Z")))
+		if id == "sess_reused" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			continue // the start time is not looked up there
+		}
+		if s, _ := (KiroAgent{}).parseV3(dir); s.Locked != tc.locked {
+			t.Errorf("%s: locked = %v, want %v", id, s.Locked, tc.locked)
+		}
 	}
 }

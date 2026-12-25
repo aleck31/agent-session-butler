@@ -103,13 +103,33 @@ func (a KiroAgent) parseV3(dir string) (Session, bool) {
 		Title:      cleaned,
 		FileSize:   size,
 		ModifiedAt: newest,
-		Locked:     kiroLockLive(filepath.Join(dir, ".lock")),
+		Locked:     kiroLockLive(filepath.Join(dir, ".lock")) || kiroLeaseLive(filepath.Base(dir)),
 		Store:      kiroStoreV3,
 		CacheKey:   dir,
 		FilePaths:  []string{dir},
 		Extra:      map[string]string{"dir": dir},
 		Model:      meta.ModelID,
 	}, true
+}
+
+// kiroLeaseLive reports whether a running process holds the session's lease, the only record left by
+// some holders, `kiro-cli acp` among them. Leases outlive their process and are never cleaned up, so
+// a pid the system has since given to a newer process is not the holder.
+func kiroLeaseLive(id string) bool {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(kiroSessionsRoot()), "session-leases", id+".lease"))
+	if err != nil {
+		return false
+	}
+	var lease struct {
+		PID        int       `json:"pid"`
+		AcquiredAt time.Time `json:"acquiredAt"`
+	}
+	if json.Unmarshal(data, &lease) != nil || !pidAlive(lease.PID) {
+		return false
+	}
+	started, ok := pidStarted(lease.PID)
+	// A second's slack for clock rounding; an unknown start time counts as held, the safe side.
+	return !ok || lease.AcquiredAt.IsZero() || !started.After(lease.AcquiredAt.Add(time.Second))
 }
 
 // enrichV3 counts a reply as v2 does, once per model response: v3 writes a row per text segment and
